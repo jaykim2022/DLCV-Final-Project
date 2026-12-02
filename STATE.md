@@ -2,7 +2,7 @@
 
 **Last updated:** Day 3 (Gymnasium wrapper + reward-A PPO done; PPO clearly beats random with the ground-truth observation)
 **Current phase:** Phase 1 (simulator only). Environment, Python-to-Unity link, Gymnasium wrapper and reward-A PPO are DONE. Next: watch the learned policy (`play_ppo.py`), then dataset collection + YOLO fine-tune (now the critical path), then reward B + image observation.
-**Repo / last commit:** ____ (add hash after the first push: `git rev-parse --short HEAD`)
+**Repo / last commit:** 0147992 (add hash after the first push: `git rev-parse --short HEAD`)
 
 ## Quick summary for a new Claude session
 Unity scene "Seeker": a room with a CharacterController agent carrying a 320x320 RGB camera sensor, three cube obstacles, and a red cylinder placeholder target. Python (`mlagents-envs`, low-level API) drives it through our Gymnasium wrapper `seeker_env.py` (`SeekerEnv`). Rewards are computed in Python. PPO (SB3, MlpPolicy) trained on the 6-float ground-truth observation with reward A reaches ~72% visible steps vs ~16% for a random policy (20 eval episodes each). No YOLO, CNN observation, or reward B/C yet.
