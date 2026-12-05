@@ -1,0 +1,19 @@
+{
+	"folders": [
+		{
+			"path": "../../../../DLCV Final Unity"
+		},
+		{
+			"name": "unity",
+			"path": ".."
+		}
+	],
+	"settings": {
+		"files.associations": {
+			"*.asset": "yaml",
+			"*.meta": "yaml",
+			"*.prefab": "yaml",
+			"*.unity": "yaml"
+		}
+	}
+}

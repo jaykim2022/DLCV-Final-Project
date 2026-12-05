@@ -1530,7 +1530,7 @@ MonoBehaviour:
   agentPipCam: {fileID: 1341759457}
   sensorCam: {fileID: 1466868251}
   agentBody: {fileID: 913257137}
-  startOn: 0
+  startOn: 1
   spectatorLayerName: Spectator
   funnelLength: 6
   funnelRays: 16

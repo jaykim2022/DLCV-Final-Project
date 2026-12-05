@@ -103,15 +103,16 @@
       "url": "https://packages.unity.com"
     },
     "com.unity.ml-agents": {
-      "version": "file:C:/Users/jayhk/Desktop/DLCV Final/ml-agents/com.unity.ml-agents",
+      "version": "https://github.com/Unity-Technologies/ml-agents.git?path=com.unity.ml-agents#release_23",
       "depth": 0,
-      "source": "local",
+      "source": "git",
       "dependencies": {
         "com.unity.ai.inference": "2.2.1",
         "com.unity.modules.imageconversion": "1.0.0",
         "com.unity.modules.jsonserialize": "1.0.0",
         "com.unity.modules.physics": "1.0.0"
-      }
+      },
+      "hash": "a2777719560e4676be99e2ea128c5eb1fbeb3dbb"
     },
     "com.unity.multiplayer.center": {
       "version": "1.0.1",
