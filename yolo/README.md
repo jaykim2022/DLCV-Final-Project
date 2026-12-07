@@ -8,6 +8,7 @@ YOLOv8n, COCO-pretrained, fine-tuned on the Unity dataset from `dataset/prepare_
 | `train.py` | fine-tune; output in `runs/yolo/<name>/` (`weights/best.pt`, curves, sample predictions) |
 | `evaluate.py` | mAP on every test set it finds (`data.yaml`, `data_test_distorted.yaml`, `data_test_unseen.yaml`) + latency vs input size; writes `results.md` |
 | `analyze.py` | per-frame misses / false alarms and confidence vs. `visible_frac` from `split_meta.csv`; image grids of failures |
+| `detector.py` | **for the PPO loop:** Unity frame in, `[conf, x, y, w, h]` out (handles CHW/float/RGB conversion) |
 | `device.py` | device choice shared by all scripts: **CUDA if available, else CPU. Never MPS** (see below) |
 
 ## Trained model: `weights/yolo_full_v1_best.pt`
@@ -75,12 +76,17 @@ gcloud compute instances stop <VM> --zone=us-central1-a
 `nohup ... &` keeps training running if the SSH window closes.
 
 ## Using the model in the PPO loop
+Use `yolo/detector.py` (run from the repo root). It takes the Unity camera frame as ML-Agents gives it
+(CHW or HWC, float 0-1 or uint8, RGB) and does the conversion for you:
 ```python
-from ultralytics import YOLO
-det = YOLO("yolo/weights/yolo_full_v1_best.pt")
-r = det(frame, imgsz=320, verbose=False)[0]          # frame: HxWx3 BGR numpy array
-conf = float(r.boxes.conf.max()) if len(r.boxes) else 0.0
+from yolo.detector import Detector
+det = Detector()                  # loads yolo/weights/yolo_full_v1_best.pt, imgsz 320, CUDA if available
+feats = det(frame)                # np.float32 [conf, cx, cy, w, h], normalized 0-1; zeros if nothing found
+conf = feats[0]                   # for reward B
 ```
+If you call ultralytics directly instead, pass an **HWC uint8 BGR** array: ultralytics treats numpy
+arrays as BGR. An RGB array still detects but lowers confidence (mean 0.886 -> 0.844 on 100 test
+frames), which would bias reward B. Convert with `frame_rgb[..., ::-1]`.
 At about 11 ms/frame, YOLO can run every PPO step.
 Things to watch: labels are amodal (the box covers the whole extinguisher even when up to 95% of it is
 hidden), and this model does report high confidence for a barely visible target. On the test set, mean
