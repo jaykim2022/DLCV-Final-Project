@@ -38,7 +38,7 @@ VM: `us-central1-a` (else -b, -c, -f), `n1-standard-4` + 1x NVIDIA T4, Deep Lear
 gcloud compute scp ~/Downloads/yolo_dataset_v1_final.zip <VM>:~ --zone=us-central1-a
 
 # on the VM
-git clone -b yolo-training <repo-url> DLCV-Final-Project && cd DLCV-Final-Project
+git clone -b yolo-training https://github.com/jaykim2022/DLCV-Final-Project.git && cd DLCV-Final-Project
 unzip -q ~/yolo_dataset_v1_final.zip -d ~ && rm -rf ~/__MACOSX     # gives ~/yolo_dataset_v1
 sed -i "s|^path: .*|path: $HOME/yolo_dataset_v1|" ~/yolo_dataset_v1/data*.yaml
 python3 -m venv .venv && source .venv/bin/activate && pip install -U pip
@@ -52,6 +52,7 @@ python yolo/evaluate.py --weights runs/yolo/full_v1_gpu/weights/best.pt --datase
 python yolo/analyze.py  --weights runs/yolo/full_v1_gpu/weights/best.pt --dataset ~/yolo_dataset_v1 --out runs/yolo/full_v1_gpu_analysis
 
 # local Mac: bring results back, then STOP the VM (it bills by the hour)
+cd <your local DLCV-Final-Project> && mkdir -p runs/yolo
 gcloud compute scp --recurse <VM>:~/DLCV-Final-Project/runs/yolo/full_v1_gpu "runs/yolo/" --zone=us-central1-a
 gcloud compute scp --recurse <VM>:~/DLCV-Final-Project/runs/yolo/full_v1_gpu_eval "runs/yolo/" --zone=us-central1-a
 gcloud compute scp --recurse <VM>:~/DLCV-Final-Project/runs/yolo/full_v1_gpu_analysis "runs/yolo/" --zone=us-central1-a
