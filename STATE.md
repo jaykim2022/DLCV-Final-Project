@@ -1,129 +1,148 @@
 # STATE (update at the end of every session)
 
-**Last updated:** Day 3 (Gymnasium wrapper + reward-A PPO done; PPO clearly beats random with the ground-truth observation)
-**Current phase:** Phase 1 (simulator only). Environment, Python-to-Unity link, Gymnasium wrapper and reward-A PPO are DONE. Next: watch the learned policy (`play_ppo.py`), then dataset collection + YOLO fine-tune (now the critical path), then reward B + image observation.
-**Repo / last commit:** 0147992 (add hash after the first push: `git rev-parse --short HEAD`)
+**Last updated:** 2026-12-07. Reward-A PPO is DONE and re-validated after the spawn fix. Teammates delivered a labeled dataset (4,800 images) and are working on the YOLO model. A camera-resolution mismatch between the dataset (640x480) and the agent (320x320) was found and a fix requested (see "Dataset" below).
+**Presentation:** in about 3 days from 2026-12-07 (about 2026-12-10). Deadline otherwise flexible. Priority is a working end-to-end result, not polish. Cut order if short on time: ablations, then reward C, then extra seeds.
+**Current phase:** Phase 1 (simulator + reward A) DONE. Next: align Seeker scene with the dataset (extinguisher asset, randomization, matching camera), YOLO-in-the-loop plumbing, reward B + image observation.
+**Repo / last commit:** 0147992 plus one later commit that replaced the local ML-Agents path in `Packages/manifest.json` with a GitHub link (so teammates can open the project). Hash: run `git rev-parse --short HEAD`. UNCOMMITTED at time of writing: the new `SeekerAgent.cs` (spawn fix), `eval_policies.py`, `inspect_dataset.py`, the cosmetic counter fix in `train_ppo_a.py`, updated MD files. Commit them.
+
+## Division of labor (important for a new Claude session)
+- **User (Jay):** Unity scene, ML-Agents link, Gymnasium wrapper, PPO/agent, YOLO-in-the-loop integration, evaluation harness.
+- **Teammates:** dataset generation kit (Unity), labeled dataset, YOLO fine-tuning and detector evaluation, real-image eval set, figures/writeup. Jay does NOT yet have the trained YOLO weights.
+- **Interface contract with the YOLO owner (proposed, confirm):** single class (fire extinguisher), trained and run at `imgsz=320`, weights delivered as one `.pt` file, path configurable in our code. Until the weights arrive, use stock `yolov8n.pt` as a placeholder for plumbing and speed tests only (it will not detect extinguishers well).
+
+## Working preferences (follow these)
+- For every code change: say exactly which file, what to replace (or "replace the whole file"), and give exact cmd commands to run. Windows, cmd, venv.
+- RTX 3060 12 GB: be mindful of training time. Paste trimmed logs (last ~30 lines).
+- Do not run a plain `pip install` of ultralytics/opencv/stable-baselines3 (breaks pins). Give a safe sequence and re-check `pip check` + `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"`.
 
 ## Quick summary for a new Claude session
-Unity scene "Seeker": a room with a CharacterController agent carrying a 320x320 RGB camera sensor, three cube obstacles, and a red cylinder placeholder target. Python (`mlagents-envs`, low-level API) drives it through our Gymnasium wrapper `seeker_env.py` (`SeekerEnv`). Rewards are computed in Python. PPO (SB3, MlpPolicy) trained on the 6-float ground-truth observation with reward A reaches ~72% visible steps vs ~16% for a random policy (20 eval episodes each). No YOLO, CNN observation, or reward B/C yet.
+Unity scene "Seeker": a room with a CharacterController agent (camera sensor 320x320 RGB), three cube obstacles (now on an `Obstacle` layer), and a red cylinder placeholder target. Python (`mlagents-envs`, low-level API) drives it through our Gymnasium wrapper `seeker_env.py` (`SeekerEnv`). Rewards are computed in Python. PPO (SB3 MlpPolicy) trained on the 6-float ground-truth observation with reward A reaches ~91% visible steps vs ~11% random and ~18% static (50 eval episodes each) after fixing a spawn bug. No YOLO, CNN observation, or reward B/C yet. The detector dataset exists (teammates) but was rendered at 640x480 from a separate capture scene; a 320x320 regeneration was requested.
 
 ## Locked decisions (details in DECISIONS.md)
-- Target: fire extinguisher; indoor room scene; low-poly style with heavy randomization
+- Target: fire extinguisher; indoor room; low-poly with heavy randomization
 - 5 discrete actions; PPO via Stable-Baselines3; YOLOv8n frozen during PPO
-- Rewards (A ground truth, B YOLO confidence delta, C B + centering) all computed in Python (D-025)
-- Reward A = -0.01 + visible * (0.05 + 1.0 * bbox_area), no success termination (D-030)
-- Real-image eval: existing labeled dataset (to be chosen); fallback 30-50 hallway photos
-- Start with a small dataset (1,500-2,000 frames), single scene type
-- Python env: venv (not conda), Windows, cmd; only `mlagents-envs` installed from the ML-Agents clone
-- Training/benchmark `time_scale` is 5, not 20 (D-033)
+- Rewards A/B/C all computed in Python (D-025). Reward A = -0.01 + visible * (0.05 + 1.0 * bbox_area), no success termination (D-030)
+- Python env: venv, Windows, cmd; only `mlagents-envs` from the ML-Agents clone
+- `time_scale` 5, not 20 (D-033)
+- Spawn logic uses an `Obstacle` layer mask and multi-renderer bounds (D-038)
+- Dataset kept OUT of git, outside the Unity `Assets/` folder (D-043)
+- Detector/agent camera must match: 320x320, 60 deg vertical FOV, height 0.4 (D-042)
 
 ## Environment / versions (KNOWN-GOOD, do not upgrade)
 | Component | Version |
 |---|---|
 | OS / shell | Windows, cmd (activate with `.venv\Scripts\activate.bat`) |
 | GPU | RTX 3060 12 GB, driver shows CUDA 13.3 (fine for cu121 wheels) |
-| Python | 3.10.x (confirm exact patch with `python --version`) |
-| torch | 2.2.1+cu121 (`torch.cuda.is_available()` is True) |
+| Python | 3.10.x (confirm patch with `python --version`) |
+| torch | 2.2.1+cu121 (`torch.cuda.is_available()` True) |
 | torchvision | 0.17.1 (cu121) |
 | numpy | 1.23.5 (pinned; mlagents-envs requires <1.24) |
-| opencv-python | 4.9.0.80 (pinned; newest OpenCV requires numpy 2) |
+| opencv-python | 4.9.0.80 (pinned) |
 | stable-baselines3 | 2.3.2 (pinned; 2.9.2 requires torch >= 2.8) |
 | gymnasium | 0.29.1 |
-| mlagents-envs | 1.2.0.dev0 (installed from the `release_23` clone) |
-| Pillow | installed (used by `scene_test.py`; confirm with `pip show pillow`) |
-| ultralytics | 8.4.225 (pinned in `constraints.txt`; confirmed in `requirements.txt` and on Joon's Mac env) |
+| mlagents-envs | 1.2.0.dev0 (from the `release_23` clone) |
+| Pillow | installed (confirm with `pip show pillow`) |
+| ultralytics | ____ (run `pip show ultralytics`; UNVERIFIED whether installed) |
 | Unity editor | 6000.3.29f1 (D-021) |
-| com.unity.ml-agents (C#) | ____ (added from the same clone; paste the exact line from `Packages/manifest.json`, it may be a local `file:` path) |
+| com.unity.ml-agents (C#) | ____ (now a GitHub link in `Packages/manifest.json`; paste the exact line) |
 
-Snapshot of the full set: `requirements.txt` in the repo root (made with `pip freeze`). Restore with `pip install -r requirements.txt` (torch needs `--index-url https://download.pytorch.org/whl/cu121`).
+Snapshot: `requirements.txt` (made with `pip freeze`). Restore with `pip install -r requirements.txt` (torch needs `--index-url https://download.pytorch.org/whl/cu121`).
 
 ## Known harmless warnings
-- A "Gym has been unmaintained since 2022 ..." message on import. Old `gym` comes in with mlagents-envs. Ignore it; our own code uses `import gymnasium as gym`.
-- "Heuristic method called but not implemented" spam in the Unity Console when pressing Play WITHOUT Python. Expected: no Python connection, so the agent falls back to heuristic mode. `Heuristic()` is now implemented (arrow keys), so manual driving works in plain Play.
-- Install every package with the shared pins: `pip install -c constraints.txt <package>` (e.g. `pip install -c constraints.txt ultralytics`). A plain `pip install` of ultralytics, stable-baselines3, or opencv-python pulls NumPy 2 / CPU-only torch / newer SB3 and breaks the set. On Windows, torch must also come from the cu121 index (see `constraints.txt`). Check with `pip check` and `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"` after any install.
+- "Gym has been unmaintained since 2022 ..." on import (old `gym` via mlagents-envs). Ignore.
+- "Heuristic method called but not implemented" spam when pressing Play without Python (older message; `Heuristic()` is implemented now with arrow keys).
 
 ## Gotchas learned (read before running anything)
-- YOLO: never train on Apple MPS (loss rises, mAP stays ~0.4); the `yolo/` scripts use CUDA, else CPU. Full-dataset training runs on a GCP T4 VM. Steps in `yolo/README.md`.
-- Python sees the behavior as `Seeker?team=0` (ML-Agents appends `?team=<Team ID>`); `seeker_env.py` matches by prefix (D-031).
-- The wrapper waits up to 180 s for Unity and prints "Waiting for Unity: press Play in the editor now..." (D-032). Default timeout (60 s) is too short.
-- Press STOP in Unity between Python runs. Start Python first, press Play once after the "Waiting" line.
-- `time_scale=20` made Unity freeze/time out after ~3,400 steps, twice (Day 3). Use 5. If freezes return, build a standalone Windows executable (see D-033).
+- Python sees the behavior as `Seeker?team=0`; `seeker_env.py` matches by prefix (D-031).
+- The wrapper waits up to 180 s and prints "Waiting for Unity: press Play in the editor now..." Press Play only after that line; press Stop in Unity between runs.
+- `time_scale=20` froze Unity after ~3,400 steps (twice). Use 5. If freezes return, build a standalone Windows executable (D-033).
 - Don't edit scripts or touch the editor during a run (recompile kills Play mode).
-- Re-running `train_ppo_a.py` creates a NEW untrained model and OVERWRITES `models/ppo_a_final.zip`. Copy it first (e.g. `copy models\ppo_a_final.zip models\ppo_a_v1.zip`).
-- The Unity RNG is not seeded by `reset(seed=...)`, so runs are not reproducible by seed (matters for multi-seed evaluation later).
-- The `Agent` object is an EMPTY object with no mesh. The yellow sphere in the top-down view is the SpectatorView marker; the red cylinder is the target (which jumps every episode by design).
+- Re-running `train_ppo_a.py` creates a NEW model and OVERWRITES `models/ppo_a_final.zip`. Copy first. Current good model is backed up as `models/ppo_a_v2_fixedspawn.zip` (trained after the spawn fix). `models/ppo_a_v1_oldspawn.zip` (if it exists) is from before the fix; do not use it for reported results.
+- Unity RNG is not seeded by `reset(seed=...)`, so runs are not reproducible by seed.
+- The `Agent` object is an EMPTY object (no mesh). The yellow sphere in the top-down view is the SpectatorView marker; the red cylinder is the target.
+- After changing `SeekerAgent.cs`, set **Obstacle Mask** on the Agent's Seeker Agent component to the `Obstacle` layer (Inspector). If it is empty, the script logs a warning and spawning ignores obstacles.
+- Do NOT put the dataset inside Unity's `Assets/` folder (Unity would import every image and become very slow). See D-043.
 
-## Unity scene and agent (as of Day 3)
-- Behavior name `Seeker` (Behavior Type Default). Decision Requester period 1.
-- **Actions:** 1 discrete branch of size 5: 0 stay, 1 forward (0.2 m), 2 back (0.2 m), 3 turn left (15 deg), 4 turn right (15 deg). Movement via `CharacterController.Move` (no Rigidbody).
-- **Heuristic (manual control, plain Play only):** arrow keys (up/down = forward/back, left/right = turn), via the Input System inside `#if ENABLE_INPUT_SYSTEM`.
-- **Vector observation (6 floats):** `[visible, xMin, yMin, xMax, yMax, dist/(3*roomHalf)]`.
-  - bbox = screen-space AABB (viewport coords, y=0 at the BOTTOM) of the target renderer's bounds corners; zeros when the target is out of frame.
-  - `visible` = bbox in frame AND one raycast from the camera to the bounds center hits the target.
-  - dist = camera to bounds center, divided by `roomHalf * 3` (roomHalf = 4, so 0.087 is about 1 m). It is always reported, even when the target is not visible.
-- **Camera sensor:** 320x320, RGB (not grayscale), "Runtime Camera Enable" OFF (D-023). Python receives obs shapes `[(1, 3, 320, 320), (1, 6)]` (CHW, floats 0-1). The wrapper currently ignores the image.
-- **Episode:** `OnEpisodeBegin` randomizes target position (free spot via `CheckSphere`) and agent pose. Nothing in C# calls `EndEpisode()` or `AddReward()`. About 2 episode ends per 500 random steps were observed, consistent with a 200-step cap (from Unity Max Step or the wrapper's cap; the wrapper handles either; Max Step value still UNVERIFIED, low priority).
-- **Not yet randomized:** lighting, textures, clutter, distractors, target variants. The target is still a placeholder red cylinder.
-- Optional `SpectatorView.cs` (top-down camera + agent-view picture-in-picture, toggle with T key or `startOn` checkbox). See D-027, D-028. Draws a marker, path trail and view funnel on a "Spectator" layer (must be excluded from the sensor camera's and PiP camera's Culling Mask). Keep OFF for training and timing runs; ON for `play_ppo.py` and video.
+## Unity scene and agent (as of 2026-12-07)
+- Behavior name `Seeker`. Decision Requester period 1.
+- **Actions:** 1 discrete branch of size 5: 0 stay, 1 forward (0.2 m), 2 back (0.2 m), 3 turn left (15 deg), 4 turn right (15 deg). `CharacterController.Move`.
+- **Vector observation (6 floats):** `[visible, xMin, yMin, xMax, yMax, dist/(3*roomHalf)]`. bbox = screen-space AABB (viewport coords, y=0 at BOTTOM) of the **union of all target renderers' bounds** (changed from first renderer only, D-038). `visible` = bbox in frame AND one raycast from camera to bounds center hits the target. `dist` always reported.
+- **Spawning (D-038):** `PlaceTarget` samples up to 50 positions and rejects any where `Physics.CheckBox` on the target bounds (+0.1 m) overlaps the `Obstacle` layer; `FreeAgentSpot` rejects positions overlapping obstacles (sphere radius `agentRadius` 0.4) or closer than `minStartDist` (1.0 m) to the target. `Physics.SyncTransforms()` is called after moves. Warnings "could not find a free target spot" are logged if placement fails. Target is floor-only; wall-mounted placement not implemented.
+- **Agent camera (verified from Inspector):** local position (0, 0.4, 0.2), rotation 0, FOV 60 (vertical, Physical Camera OFF), near 0.3, far 1000. Camera Sensor: 320x320, RGB, no grayscale. (User reported Scale as 0 for all; that is probably a typo for 1; UNVERIFIED.) The dataset script reads the agent camera's world-space Y for height.
+- **Camera sensor:** "Runtime Camera Enable" OFF (D-023). Python gets obs shapes `[(1,3,320,320), (1,6)]`. Wrapper ignores the image for now.
+- **Episode:** 200-step cap. Nothing in C# calls `EndEpisode()` or `AddReward()`.
+- **Not yet in the Seeker scene:** lighting randomization, textures/materials, obstacle resizing/recoloring, distractors, extinguisher asset, target rotation, wall-mounted variant. (Teammate's capture script does these for the dataset; the agent's world should be brought in line, see Next tasks.)
+- Optional `SpectatorView.cs` (T key or `startOn`); keep OFF for training/timing (D-027, D-028).
 
-## Python side (as of Day 3)
-- `seeker_env.py`: `SeekerEnv(gym.Env)`. Observation: Box(6,) float32 clipped to [0,1] (the vector obs, found by shape). Action: Discrete(5). Reward A computed in Python from the observation. `terminated` is always False; `truncated` when Unity ends the episode or 200 steps pass. Info dict: `visible`, `area`, `dist`. Constructor args: `max_steps`, `time_scale`, `step_penalty`, `w_visible`, `w_area`. Running it directly does `check_env` (passes) plus 500 random steps.
-- `train_ppo_a.py`: PPO MlpPolicy (n_steps 1024, batch 128, 10 epochs, gamma 0.99, ent_coef 0.01, lr 3e-4). `--baseline` = random policy only. Default run = train (`--steps`, default 100,000), save checkpoints every 20k to `models/`, save `models/ppo_a_final.zip`, then evaluate PPO vs random in the same session. Logs: `logs/ppo_a/progress.csv`, `logs/ppo_a_monitor.monitor.csv`. (Cosmetic: episode counter in the progress print may read "21/20".)
-- `play_ppo.py`: loads a saved model (frozen, no learning) and runs it with real-time pacing for viewing/recording. Flags: `--model`, `--episodes`, `--delay`, `--stochastic`, `--random`. UNTESTED as of this update.
+## Python side
+- `seeker_env.py`: `SeekerEnv(gym.Env)`. Obs Box(6,) float32; Discrete(5); reward A in Python; truncation-only episode ends; info: `visible`, `area`, `dist`. Constructor args: `max_steps`, `time_scale`, `step_penalty`, `w_visible`, `w_area`. Running directly does `check_env` + 500 random steps.
+- `train_ppo_a.py`: PPO MlpPolicy (n_steps 1024, batch 128, 10 epochs, gamma 0.99, ent_coef 0.01, lr 3e-4); `--steps` (default 100,000), `--baseline`, `--eval-episodes` (default 20). Checkpoints every 20k to `models/`; final `models/ppo_a_final.zip`; logs `logs/ppo_a/progress.csv`. Episode counter cosmetic fix: print `len(rows)` not `len(rows)+1` (apply if not already).
+- `eval_policies.py` (NEW): `--policy random|static|ppo`, `--model`, `--episodes` (default 50), `--stochastic`, `--tag`. Writes `logs/eval_<name>.csv` (return, visible_frac, steps_to_first_visible, any_sighting) and prints a summary line. Static = always action 0.
+- `inspect_dataset.py` (NEW): `python inspect_dataset.py <dataset_root>`; prints image count, size histogram, and per-folder counts of empty/missing labels.
+- `play_ppo.py`: loads a saved model and runs it with pacing for viewing/recording; flags `--model`, `--episodes`, `--delay`, `--stochastic`, `--random`. UNTESTED.
+- `scene_test.py` (random actions, steps/sec, saves `frame_XXXX.png`), `smoke_test.py` (old 3DBall test).
 
-## Files in the project
-- `seeker_env.py`, `train_ppo_a.py`, `play_ppo.py` (above).
-- `scene_test.py`: Python-side sanity test (random actions, steps/sec, saves `frame_XXXX.png`). `smoke_test.py`: earlier 3DBall connection test.
-- `SeekerAgent.cs` (Unity agent), `SpectatorView.cs` (optional debug cameras).
-- `requirements.txt`, `.gitignore`, `PROJECT_BRIEF.md`, `STATE.md`, `DECISIONS.md`.
-- `logs/`, `models/` (checkpoints ignored by git except `ppo_a_final.zip`).
-- Run procedure: Unity scene loaded and NOT playing; in cmd with the venv active run `python <script>`; press Play when Python prints "Waiting for Unity"; press Stop in Unity when it finishes.
+## Dataset (teammates' kit; Jay has the dataset via Google Drive link and the kit via GitHub)
+- Kit (per teammate README): `DatasetCapture.cs` (Unity; copy at `Assets/DatasetCapture/DatasetCapture.cs`, used in a separate scene `Assets/Scenes/DatasetCapture.unity` with a `CaptureCamera`), `check_labels.py`, `prepare_dataset.py`. Exact repo paths UNVERIFIED (README says `unity/` and `python/` folders; Jay said they are in a "dataset folder").
+- Generation plan from README: main set 400 layouts x 12 views = about 4,800 frames; unseen-conditions set 40 layouts (seed 100000, held-out materials); split by layout 70/15/15 with distortions added by `prepare_dataset.py`; optional real-photo set. Frames with under 5% visible are saved as negatives. Labels cover the target's full extent clipped to image edges, even when occluded. `split_meta.csv` has per-frame occlusion level for per-occlusion accuracy. The README states `DatasetCapture.cs` was not compiled when written; whether it ran as-is is UNVERIFIED.
+- The script's capture settings (from Jay's grep): `width=640`, `height=480`, FOV copied from the agent camera (60), camera height from the agent camera, pitch jitter +/-5 deg, random yaw offsets, target random position and yaw on the floor, obstacles resized (height 0.8 to 2.5 default) and recolored, light direction randomized (pitch 20 to 80, yaw 0 to 360), plus an occlusion-bin sampler that places a box in front of the target.
+- **MISMATCH FOUND:** dataset images are 640x480 (4:3) with 60 deg vertical FOV (about 75 deg horizontal); the agent sees 320x320 (1:1) at 60 deg vertical. Different framing and target scale. Requested fix (D-042): teammate sets `CaptureCamera` Width=320, Height=320 in the Inspector, regenerates main + unseen sets, reruns `prepare_dataset.py`, trains YOLO with `imgsz=320`. STATUS: requested/proposed; whether done is UNKNOWN. Whether YOLO training has started is UNKNOWN.
+- Jay should run `inspect_dataset.py` on the downloaded dataset (output not yet seen).
+- Jay's local dataset path is NOT in git (D-043); suggested location `C:\data\yolo_dataset`.
 
 ## What works
-- venv, GPU torch, all pinned imports; `pip check` clean (re-confirm after any install).
-- Python-to-Unity link, `check_env` passes on `SeekerEnv`.
-- Reward-A PPO learns: see Measurements log. With the 6-float ground-truth observation the agent finds the target and keeps it in view in most episodes.
-- Manual driving and SpectatorView overlays are consistent (yellow funnel matches the PiP camera; the earlier "mismatch" was a confusion between the target cylinder and the agent marker).
+- venv, GPU torch, pinned imports; Python-to-Unity link; `check_env` passes.
+- Reward-A PPO learns and is validated after the spawn fix (table below). Training took about 23 min for 100k steps (72 fps).
+- Evaluation harness (`eval_policies.py`) works for random/static/ppo.
 
 ## What's broken / open issues
-- In the PPO evaluation, 4 of 20 episodes had 0% visible steps (deterministic policy). Hypotheses: the policy gets stuck in a loop when the target is out of view (observation only changes via `dist`; no memory or direction), or the target is hidden behind an obstacle. Check with `play_ppo.py` (try `--stochastic` too).
-- Evaluation is noisy: random-policy visible fraction measured 15.7% to 25.3% across 20-episode runs. Use at least 50 episodes (and several training seeds) for any reported table.
-- Unity froze at `time_scale=20` (see Gotchas). Root cause not diagnosed; time_scale 5 avoids it.
-- Caveats from D-024: bbox is loose (renderer bounds, not tight); visibility is a single center ray; bbox y-axis must be flipped when exporting YOLO labels (`y_yolo = 1 - y_unity`).
+- Resolved: the old 4-of-20 zero-visibility PPO episodes were mostly caused by targets spawning inside obstacles (fixed in D-038). After the fix, 100% of PPO eval episodes have a sighting; the weakest episode was 12% visible. Memory/recurrent policy is not needed for reward A with ground-truth observations.
+- Detector/agent distribution gap: the Seeker scene still has a fixed 3-cube layout, no lighting/material randomization, no distractors, and a cylinder target.
+- Unity froze at `time_scale=20` (root cause undiagnosed; time_scale 5 avoids it).
+- D-024 caveats: bbox is loose (renderer bounds); visibility is one center ray; y-axis flip for YOLO labels (`y_yolo = 1 - y_unity`) if we ever export labels from the Seeker scene.
+- No YOLO in the loop; throughput with YOLO unknown.
+- Unity RNG unseeded: multi-seed evaluation is not reproducible by seed. (Optional fix: pass a seed via EnvironmentParameters and call `Random.InitState`.)
 
-## Next tasks
-1. Run `play_ppo.py` with SpectatorView ON; look at the 0%-visible episodes; record a short random-vs-PPO video for the writeup.
-2. Dataset collection + YOLO fine-tune (CRITICAL PATH; the brief scheduled this for Day 2): per-episode randomization (light, textures, clutter, red distractors, target pose, extinguisher asset replacing the cylinder), export frames + YOLO labels (apply the y flip), split by scene, train in the background.
-3. Measure steps/sec with YOLO inference per frame.
-4. Reward B (YOLO confidence delta) + CNN/image observation (Stage 2). Consider frame stacking or previous-action input if PPO stalls on search behavior.
-5. Proper reward-A evaluation: at least 50 episodes, a few training seeds, deterministic and stochastic; keep as the reference for the reward-hacking analysis.
-6. If more speed is needed: 84x84 camera, parallel Unity instances (needs a built executable), YOLO every few steps.
-7. Low priority: confirm Max Step on the Seeker component.
+## Next tasks (in order)
+1. Commit current code and docs. Download the dataset to a folder OUTSIDE the repo (or an ignored `data/` folder), run `inspect_dataset.py`, confirm the image size (target 320x320) with the teammates.
+2. Upload/read `DatasetCapture.cs` and port the randomization into the Seeker scene: extinguisher prefab (needs: prefab name, renderer count), light randomization, obstacle size/color, materials, red distractors, target yaw, optional wall-mounted variant. Keep the `Obstacle` layer logic. Make the agent's rendered world match the detector's training world.
+3. YOLO-in-the-loop plumbing with stock `yolov8n.pt` as placeholder: frame conversion (CHW float 0-1 to HWC uint8 RGB), inference at 320, measure steps/sec. Swap in teammates' weights later (one path).
+4. Stage 2 wrapper: Dict observation (84x84 image + YOLO features `[conf, x, y, w, h]`), SB3 `MultiInputPolicy`, reward B (confidence delta minus step penalty), then reward C if time.
+5. Evaluation: PPO vs random vs static, 50+ episodes, log ground-truth visibility next to YOLO confidence (needed for the reward-hacking analysis). Reward A numbers below are the reference.
+6. Presentation material: run `play_ppo.py` with SpectatorView ON for a random-vs-PPO video (untested script).
+7. Low priority: seeded runs; confirm Max Step on the Seeker component; fill the ultralytics and ml-agents versions above.
 
 ## Open questions
-- Exact deadline date?
-- Which fire-extinguisher dataset for the real-image eval (teammate to find and spot-check labels)?
-- Which Unity asset for the extinguisher: free asset or built from primitives?
-- Success thresholds (confidence 0.5 for 3 steps are provisional).
-- Exact `time_scale` and steps/sec used for the Day 3 runs (fill in the Measurements log).
+- Extinguisher prefab name and renderer count?
+- Has the teammate regenerated at 320x320 and started YOLO training?
+- Is ultralytics installed in the venv (`pip show ultralytics`)?
+- Which real-image eval set (teammates)?
+- Success thresholds (confidence 0.5 for 3 steps) are provisional; revisit once the detector exists.
+- Exact repo paths of the teammate's dataset kit files.
 
 ## Measurements log
 | Date | Item | Result |
 |---|---|---|
-| Day 2 | steps/sec (no YOLO, 320x320 camera, time_scale 20, decision period 1) | 79 to 85 (unchanged with quality_level=0 and target_frame_rate=-1, so the limit is the Python-Unity round trip) |
-| Day 3 | steps/sec via `seeker_env.py` (random, 500 steps, time_scale 20) | 94.5 |
-| Day 3 | steps/sec at time_scale 5 | ____ |
-| Day 3 | random policy, 500 steps: fraction visible; episode ends | 20.4%; 2 |
-| Day 3 | random policy, 20 episodes (baseline run): return / visible / steps to first visible / episodes with a sighting | 1.41 / 25.3% / 75.1 / 75% |
-| Day 3 | PPO reward A, ____ steps (default 100,000; confirm), 20 eval episodes, deterministic: return / visible / steps to first visible / episodes with a sighting | 14.81 / 71.9% / 53.4 / 80% |
-| Day 3 | random policy, same session, 20 episodes: same four metrics | 0.42 / 15.7% / 121.4 / 50% |
+| Day 2 | steps/sec (no YOLO, 320x320 camera, time_scale 20) | 79 to 85 |
+| Day 3 | steps/sec via `seeker_env.py` (time_scale 20) | 94.5 |
+| 2026-12-07 | steps/sec via `seeker_env.py` after spawn fix (believed time_scale 5) | 102.4 |
+| 2026-12-07 | PPO training speed (100k steps) | 72 fps, 1375 s |
+| Day 3 (BEFORE spawn fix; not comparable) | PPO reward A, 20 eval eps | 71.9% visible, 53.4 steps to first, 80% sighting; random 15.7% |
+| 2026-12-07 | random, 20 eps, after spawn fix | return -0.90 / visible 8.8% / 113.0 steps to first / 55% sighting |
+| 2026-12-07 | PPO reward A (100k steps), 20 eps, after spawn fix | return 20.79 / visible 87.6% / 9.6 / 100% |
+| 2026-12-07 | **random, 50 eps** | return -0.36 / visible 11.0% (std 17.1%) / 70.6 steps to first (sighted eps only) / 56% sighting |
+| 2026-12-07 | **static (action 0), 50 eps** | return 0.15 / visible 18.0% (std 38.4%) / 1.0 / 18% sighting |
+| 2026-12-07 | **PPO reward A (`ppo_a_v2_fixedspawn`), 50 eps, deterministic** | return 21.09 / visible 91.4% (std 8.1%) / 15.4 / 100% sighting |
 | | steps/sec (with YOLO) | |
 | | detector mAP@0.5 (synthetic held-out) | |
 | | detector mAP@0.5 (unseen light/background) | |
 | | detector mAP@0.5 (real images) | |
 
+Per-episode CSVs: `logs/eval_random.csv`, `logs/eval_static.csv`, `logs/eval_a_v2.csv` (name may be `eval_ppo_a_v2.csv`; check `logs/`). Note: "steps to first visible" averages only episodes with a sighting, so it is not comparable across policies with different sighting rates.
+
 ## Session log
 - Planning session: compressed 7-day schedule, target object, reward variants, scope cuts. Drafted PROJECT_BRIEF.md, STATE.md, DECISIONS.md.
-- Day 1: set up Python environment with venv on Windows. Hit and fixed dependency conflicts (NumPy 2 vs mlagents-envs, OpenCV 5 vs NumPy 1.23, CPU-only torch replacing the CUDA build, then SB3 2.9.2 vs torch 2.2.1). Switched to Unity 6000.3.29f1. 3DBall opened and ran.
-- Day 2: built the Seeker scene (room, agent with camera sensor, obstacles, placeholder target). Confirmed the Python link with `scene_test.py`; verified observations change, measured ~80 steps/sec. Clarified that "Runtime Camera Enable" is a stock ML-Agents option and that the low Game-view frame rate is a display artifact. Reviewed `SeekerAgent.cs` (see D-024, D-025). Added optional `SpectatorView.cs` for benchmarking/demos (D-027).
-- Day 3: debugged the SpectatorView "mismatch" (no bug: the red cylinder is the target, the yellow sphere is the agent marker, the Agent object has no mesh). Added `Heuristic()` for arrow-key driving (first attempt failed with CS0115 because the method was outside the class). Wrote `seeker_env.py` and `train_ppo_a.py`. Errors hit and fixed: no "Waiting for Unity" text and 60 s timeout (added print and `timeout_wait=180`); `RuntimeError: Behavior 'Seeker' not found. Available: ['Seeker?team=0']` (prefix match); `UnityCommunicatorStoppedException: Communicator has exited` and `UnityTimeOutException` around episode 17 of the random baseline at `time_scale=20` (lowering the time scale fixed it). `check_env` passed. Reward-A PPO run: 71.9% visible vs 15.7% for random. Wrote `play_ppo.py` (untested), set up git (D-037), updated docs.
+- Day 1: venv on Windows; fixed dependency conflicts (NumPy 2, OpenCV 5, CPU-only torch, SB3 vs torch). Switched to Unity 6000.3.29f1.
+- Day 2: built Seeker scene; confirmed Python link; ~80 steps/s; reviewed `SeekerAgent.cs`; added `SpectatorView.cs`.
+- Day 3: debugged SpectatorView "mismatch" (no bug); added `Heuristic()`; wrote `seeker_env.py`, `train_ppo_a.py`; fixed behavior-name and timeout errors; Unity froze at time_scale 20, so use 5; reward-A PPO run; wrote `play_ppo.py` (untested); set up git.
+- 2026-12-07 session: reviewed repo state; teammates delivered a labeled dataset kit and 4,800 images; user noted targets might spawn inside obstacles. Reviewed `SeekerAgent.cs`, found the `CheckSphere` spawn bug and first-renderer-only bounds; wrote the new `SeekerAgent.cs` (Obstacle layer, `CheckBox`, bounds union). Retrained reward A: visible 87.6% (20 eps), 100% episodes with a sighting. Wrote `eval_policies.py`; 50-episode references: random 11.0%, static 18.0%, PPO 91.4%. Reviewed teammate's README and grep of `DatasetCapture.cs`; found the 640x480 vs 320x320 mismatch; wrote `inspect_dataset.py`; decided to keep the dataset out of git. Updated MD files.
