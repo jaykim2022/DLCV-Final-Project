@@ -31,7 +31,7 @@ Unity scene "Seeker": a room with a CharacterController agent carrying a 320x320
 | gymnasium | 0.29.1 |
 | mlagents-envs | 1.2.0.dev0 (installed from the `release_23` clone) |
 | Pillow | installed (used by `scene_test.py`; confirm with `pip show pillow`) |
-| ultralytics | ____ (run `pip show ultralytics`) |
+| ultralytics | 8.4.225 (pinned in `constraints.txt`; confirmed in `requirements.txt` and on Joon's Mac env) |
 | Unity editor | 6000.3.29f1 (D-021) |
 | com.unity.ml-agents (C#) | ____ (added from the same clone; paste the exact line from `Packages/manifest.json`, it may be a local `file:` path) |
 
@@ -40,7 +40,7 @@ Snapshot of the full set: `requirements.txt` in the repo root (made with `pip fr
 ## Known harmless warnings
 - A "Gym has been unmaintained since 2022 ..." message on import. Old `gym` comes in with mlagents-envs. Ignore it; our own code uses `import gymnasium as gym`.
 - "Heuristic method called but not implemented" spam in the Unity Console when pressing Play WITHOUT Python. Expected: no Python connection, so the agent falls back to heuristic mode. `Heuristic()` is now implemented (arrow keys), so manual driving works in plain Play.
-- Do NOT run a plain `pip install` of ultralytics, stable-baselines3, or opencv-python without pinning numpy/opencv/torch as above; it pulls NumPy 2 / CPU-only torch / newer SB3 and breaks the set. Check with `pip check` and `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"` after any install.
+- Install every package with the shared pins: `pip install -c constraints.txt <package>` (e.g. `pip install -c constraints.txt ultralytics`). A plain `pip install` of ultralytics, stable-baselines3, or opencv-python pulls NumPy 2 / CPU-only torch / newer SB3 and breaks the set. On Windows, torch must also come from the cu121 index (see `constraints.txt`). Check with `pip check` and `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"` after any install.
 
 ## Gotchas learned (read before running anything)
 - Python sees the behavior as `Seeker?team=0` (ML-Agents appends `?team=<Team ID>`); `seeker_env.py` matches by prefix (D-031).
