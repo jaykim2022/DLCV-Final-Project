@@ -1,0 +1,13 @@
+# Shared version pins for every Python env in this project (Jay's Windows PPO env, Joon's YOLO env).
+# Always install with:  pip install -c constraints.txt <package>
+# On Windows add the CUDA index for torch:
+#   pip install -c constraints.txt torch torchvision --index-url https://download.pytorch.org/whl/cu121
+# "torch==2.2.1" also matches the "+cu121" build.
+numpy==1.23.5
+torch==2.2.1
+torchvision==0.17.1
+opencv-python==4.9.0.80
+stable-baselines3==2.3.2
+gymnasium==0.29.1
+protobuf==3.20.3
+ultralytics==8.4.225
