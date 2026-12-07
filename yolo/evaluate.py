@@ -1,9 +1,9 @@
-"""Evaluate a fine-tuned YOLO (optionally against a baseline) on every test set,
+"""Evaluate a fine-tuned YOLO on every test set,
 and measure inference speed at several input sizes.
 
 Usage:
-    python yolo/evaluate.py --weights runs/yolo/v1/weights/best.pt \
-        --dataset /path/to/yolo_dataset_v1 [--out runs/yolo/v1_eval]
+    python yolo/evaluate.py --weights runs/yolo/full_v1_gpu/weights/best.pt \
+        --dataset /path/to/yolo_dataset_v1 [--out runs/yolo/full_v1_gpu_eval]
 
 Test sets are found from the data*.yaml files in --dataset:
     data.yaml -> test, data_test_distorted.yaml -> test_distorted, data_test_unseen.yaml -> test_unseen
@@ -20,15 +20,12 @@ from ultralytics import YOLO
 
 from device import pick_device
 
-REPO = Path(__file__).resolve().parent.parent
-
 
 def test_sets(dataset):
     sets = []
     for yaml_name, label in (("data.yaml", "test"),
                              ("data_test_distorted.yaml", "test_distorted"),
-                             ("data_test_unseen.yaml", "test_unseen"),
-                             ("data_test_real.yaml", "test_real")):
+                             ("data_test_unseen.yaml", "test_unseen")):
         p = dataset / yaml_name
         if p.exists():
             sets.append((label, p))
@@ -59,9 +56,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--weights", required=True)
     ap.add_argument("--dataset", required=True, help="folder holding data*.yaml")
-    ap.add_argument("--baseline", default="none",
-                    help="weights to compare against, or 'none'. Note: COCO yolov8n.pt is NOT a valid "
-                         "baseline, its class 0 is 'person', so its mAP on our 1-class data is meaningless.")
     ap.add_argument("--imgsz", type=int, default=320)
     ap.add_argument("--speed-sizes", type=int, nargs="+", default=[320, 256, 160])
     ap.add_argument("--out", default=None)
@@ -70,7 +64,9 @@ def main():
 
     weights = Path(args.weights).resolve()
     dataset = Path(args.dataset).expanduser().resolve()
-    out = (Path(args.out) if args.out else weights.parent.parent.with_name(weights.parent.parent.name + "_eval")).resolve()  # absolute, else ultralytics nests it under runs/detect/
+    run_dir = weights.parent.parent
+    # Absolute path; a relative one makes ultralytics nest the output under runs/detect/.
+    out = (Path(args.out) if args.out else run_dir.with_name(run_dir.name + "_eval")).resolve()
     out.mkdir(parents=True, exist_ok=True)
     device = pick_device(args.device)
     sets = test_sets(dataset)
@@ -78,12 +74,8 @@ def main():
 
     rows = []
     for label, yaml_path in sets:
-        models = [("fine-tuned", weights, "ft")]
-        if args.baseline.lower() != "none":
-            models.insert(0, ("baseline", args.baseline, "base"))
-        for tag, w, short in models:
-            r = run_val(w, yaml_path, args.imgsz, device, out, f"{label}_{short}")
-            rows.append({"test set": label, "model": tag, "imgsz": args.imgsz, **r})
+        r = run_val(weights, yaml_path, args.imgsz, device, out, label)
+        rows.append({"test set": label, "imgsz": args.imgsz, **r})
 
     test_imgs = sorted((dataset / "images" / "test").glob("*.png")) + sorted((dataset / "images" / "test").glob("*.jpg"))
     test_yaml = dataset / "data.yaml"

@@ -6,7 +6,7 @@ YOLOv8n, COCO-pretrained, fine-tuned on the Unity dataset from `dataset/prepare_
 | script | what it does |
 |---|---|
 | `train.py` | fine-tune; output in `runs/yolo/<name>/` (`weights/best.pt`, curves, sample predictions) |
-| `evaluate.py` | mAP on every test set it finds (`data.yaml`, `data_test_distorted.yaml`, `data_test_unseen.yaml`, `data_test_real.yaml`) + latency vs input size; writes `results.md` |
+| `evaluate.py` | mAP on every test set it finds (`data.yaml`, `data_test_distorted.yaml`, `data_test_unseen.yaml`) + latency vs input size; writes `results.md` |
 | `analyze.py` | per-frame misses / false alarms and confidence vs. `visible_frac` from `split_meta.csv`; image grids of failures |
 | `device.py` | device choice shared by all scripts: **CUDA if available, else CPU. Never MPS** (see below) |
 
