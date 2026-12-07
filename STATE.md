@@ -3,7 +3,37 @@
 **Last updated:** 2026-12-07. Reward-A PPO is DONE and re-validated after the spawn fix. Teammates delivered a labeled dataset (4,800 images) and are working on the YOLO model. A camera-resolution mismatch between the dataset (640x480) and the agent (320x320) was found and a fix requested (see "Dataset" below).
 **Presentation:** in about 3 days from 2026-12-07 (about 2026-12-10). Deadline otherwise flexible. Priority is a working end-to-end result, not polish. Cut order if short on time: ablations, then reward C, then extra seeds.
 **Current phase:** Phase 1 (simulator + reward A) DONE. Next: align Seeker scene with the dataset (extinguisher asset, randomization, matching camera), YOLO-in-the-loop plumbing, reward B + image observation.
-**Repo / last commit:** 0147992 plus one later commit that replaced the local ML-Agents path in `Packages/manifest.json` with a GitHub link (so teammates can open the project). Hash: run `git rev-parse --short HEAD`. UNCOMMITTED at time of writing: the new `SeekerAgent.cs` (spawn fix), `eval_policies.py`, `inspect_dataset.py`, the cosmetic counter fix in `train_ppo_a.py`, updated MD files. Commit them.
+**Repo / last commit:** 0147992 plus one later commit that replaced the local ML-Agents path i| 2026-12-07 | steps/sec with YOLO (stock yolov8n.pt, imgsz 320, default flags, random actions, `yolo_timing.py`) | Unity only 87.3; YOLO only 125.1 inf/s (8.0 ms); combined, YOLO every step, 52.4 (100k steps about 32 min, before PPO update cost) |n `Packages/manifest.json` with a GitHub link (so teammates can open the project). Hash: run `git rev-parse --short HEAD`. UNCOMMITTED at time of writing: the new `SeekerAgent.cs` (spawn fix), `eval_policies.py`, `inspect_dataset.py`, the cosmetic counter fix in `train_ppo_a.py`, updated MD files. Commit them.
+
+## UPDATE 2026-12-07 (later session): dataset checked, YOLO timing done
+(Supersedes conflicting lines above and below until this file is next consolidated.)
+
+**Dataset (inspect_dataset.py on `C:\Users\user\Desktop\yolo_dataset_v1`):** 7,243 images, ALL 320x320, 0 missing label files. The 640x480 mismatch (D-042) is resolved on image size.
+| Folder | Images | Empty-label (negatives) |
+|---|---|---|
+| train | 4,622 | 557 |
+| val | 713 | 79 |
+| test | 717 | 97 |
+| test_distorted | 717 | 97 |
+| test_unseen | 474 | 50 |
+Still UNVERIFIED: that the capture camera is 60 deg vertical FOV and height 0.4 m (only the size was checked); whether YOLO training has started and when weights arrive; why train (4,622) exceeds 70% of about 4,800 base frames (probably distorted copies mixed in; ask).
+
+**YOLO plumbing (D-046, D-047):** ultralytics 8.4.225 is installed. New standalone script `yolo_timing.py` (repo root) uses the low-level `mlagents-envs` API, not `seeker_env.py`. Flags: `--weights`, `--steps`, `--time-scale`, `--imgsz`, `--conf`, `--yolo-every`, `--half`. Results are in the Measurements log: combined 52.4 steps/s with YOLO every step (100k steps about 32 min before PPO update cost). The stock `yolov8n.pt` found COCO objects in 226 of 500 frames (conf >= 0.05, max 0.63); this is meaningless for the extinguisher. Saved `yolo_timing_frame.png` and `yolo_timing_frame_annotated.png` in the repo root; visual check of colors/orientation not yet reported.
+
+**New gotchas:**
+- Ultralytics treats numpy frames as BGR. Unity gives CHW float 0-1 RGB, so convert to HWC uint8 AND reverse the channels. This corrects "RGB" in Next task 3 below.
+- Do not pass `half=...` to `model.predict` (deprecated, prints a warning on every call). Use `quantize=16` only if FP16 is ever wanted.
+- The first run of `yolo_timing.py` downloaded `yolov8n.pt` into the repo root; do not commit it (add to `.gitignore`, along with the two `yolo_timing_frame*.png` files).
+
+**Requested from teammates (team meeting):** interim `best.pt` (YOLOv8n, single class, imgsz 320, plain `.pt`) plus their Ultralytics version; confirmation of camera FOV/height/pitch; extinguisher prefab (name, renderer count, scale, pivot, committed with `.meta`) and `DatasetCapture.cs`; randomization ranges and held-out materials; mAP on test/test_distorted/test_unseen, per-occlusion accuracy, typical true-positive confidence and false-positive rate on negatives; what the distortions are; real-image eval set choice.
+
+**Next tasks (supersedes the list further down):**
+1. Commit current code and docs (add `yolo_timing.py`; ignore `yolov8n.pt` and the two PNGs). Run `pip check` and confirm numpy 1.23.5 and opencv 4.9.0.80.
+2. Stage 2 wrapper per D-048 (needs `seeker_env.py` and `train_ppo_a.py` shared with Claude).
+3. Port the randomization and extinguisher prefab into the Seeker scene once the teammates' info arrives.
+4. Swap in the teammates' weights (one path); set thresholds from their confidence stats (D-012 is still provisional).
+5. Evaluation: PPO vs random vs static, 50+ episodes, logging ground-truth visibility next to YOLO confidence.
+6. Presentation video with `play_ppo.py` (untested).
 
 ## Division of labor (important for a new Claude session)
 - **User (Jay):** Unity scene, ML-Agents link, Gymnasium wrapper, PPO/agent, YOLO-in-the-loop integration, evaluation harness.
@@ -42,7 +72,7 @@ Unity scene "Seeker": a room with a CharacterController agent (camera sensor 320
 | gymnasium | 0.29.1 |
 | mlagents-envs | 1.2.0.dev0 (from the `release_23` clone) |
 | Pillow | installed (confirm with `pip show pillow`) |
-| ultralytics | ____ (run `pip show ultralytics`; UNVERIFIED whether installed) |
+| ultralytics | 8.4.225 (already installed in the venv; numpy/opencv pins not re-checked with `pip check` since) |
 | Unity editor | 6000.3.29f1 (D-021) |
 | com.unity.ml-agents (C#) | ____ (now a GitHub link in `Packages/manifest.json`; paste the exact line) |
 
@@ -133,7 +163,7 @@ Snapshot: `requirements.txt` (made with `pip freeze`). Restore with `pip install
 | 2026-12-07 | **random, 50 eps** | return -0.36 / visible 11.0% (std 17.1%) / 70.6 steps to first (sighted eps only) / 56% sighting |
 | 2026-12-07 | **static (action 0), 50 eps** | return 0.15 / visible 18.0% (std 38.4%) / 1.0 / 18% sighting |
 | 2026-12-07 | **PPO reward A (`ppo_a_v2_fixedspawn`), 50 eps, deterministic** | return 21.09 / visible 91.4% (std 8.1%) / 15.4 / 100% sighting |
-| | steps/sec (with YOLO) | |
+| 2026-12-07 | steps/sec with YOLO (stock yolov8n.pt, imgsz 320, default flags, random actions, `yolo_timing.py`) | Unity only 87.3; YOLO only 125.1 inf/s (8.0 ms); combined, YOLO every step, 52.4 (100k steps about 32 min, before PPO update cost) |
 | | detector mAP@0.5 (synthetic held-out) | |
 | | detector mAP@0.5 (unseen light/background) | |
 | | detector mAP@0.5 (real images) | |
@@ -146,3 +176,4 @@ Per-episode CSVs: `logs/eval_random.csv`, `logs/eval_static.csv`, `logs/eval_a_v
 - Day 2: built Seeker scene; confirmed Python link; ~80 steps/s; reviewed `SeekerAgent.cs`; added `SpectatorView.cs`.
 - Day 3: debugged SpectatorView "mismatch" (no bug); added `Heuristic()`; wrote `seeker_env.py`, `train_ppo_a.py`; fixed behavior-name and timeout errors; Unity froze at time_scale 20, so use 5; reward-A PPO run; wrote `play_ppo.py` (untested); set up git.
 - 2026-12-07 session: reviewed repo state; teammates delivered a labeled dataset kit and 4,800 images; user noted targets might spawn inside obstacles. Reviewed `SeekerAgent.cs`, found the `CheckSphere` spawn bug and first-renderer-only bounds; wrote the new `SeekerAgent.cs` (Obstacle layer, `CheckBox`, bounds union). Retrained reward A: visible 87.6% (20 eps), 100% episodes with a sighting. Wrote `eval_policies.py`; 50-episode references: random 11.0%, static 18.0%, PPO 91.4%. Reviewed teammate's README and grep of `DatasetCapture.cs`; found the 640x480 vs 320x320 mismatch; wrote `inspect_dataset.py`; decided to keep the dataset out of git. Updated MD files.
+- 2026-12-07 (later): ran `inspect_dataset.py` (7,243 images, all 320x320); confirmed ultralytics 8.4.225 installed; wrote and ran `yolo_timing.py` (combined 52.4 steps/s); removed the `half` deprecation warning by not passing `half`; prepared a teammate request list; proposed the Stage 2 design (D-048). Stage 2 code not written yet.
