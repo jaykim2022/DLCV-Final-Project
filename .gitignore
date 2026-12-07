@@ -34,3 +34,6 @@ frame_*.png
 
 # ML-Agents clone, if it sits inside this folder
 ml-agents/
+# YOLO training outputs
+runs/
+yolov8n.pt
