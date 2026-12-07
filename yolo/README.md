@@ -10,6 +10,20 @@ YOLOv8n, COCO-pretrained, fine-tuned on the Unity dataset from `dataset/prepare_
 | `analyze.py` | per-frame misses / false alarms and confidence vs. `visible_frac` from `split_meta.csv`; image grids of failures |
 | `device.py` | device choice shared by all scripts: **CUDA if available, else CPU. Never MPS** (see below) |
 
+## Trained model: `weights/yolo_full_v1_best.pt`
+The weights to use in the PPO loop (6.5 MB). YOLOv8n from COCO-pretrained weights, trained on the full
+dataset (train 4,622 / val 713 images, 320x320), `imgsz=320`, 50 epochs, batch 16, seed 0, on a GCP
+Tesla T4, ultralytics 8.4.225 (same as `constraints.txt`). Best epoch by val fitness.
+
+| test set | images | mAP50 | mAP50-95 | hit rate | false alarms |
+|---|---|---|---|---|---|
+| test | 717 | 1.000 | 0.880 | 100% | 0 / 97 |
+| test_distorted (blur/noise) | 717 | 0.985 | 0.742 | 95.6% | 3 / 97 |
+| test_unseen (dark lighting) | 474 | 0.999 | 0.825 | 99.5% | 0 / 50 |
+
+Latency on the T4: about 11 ms/frame at imgsz 320 (batch 1); smaller inputs were not faster.
+All test sets come from the same simulated room, so these scores say little about new scenes or real photos.
+
 ## Where to train
 - **GCP T4 VM (recommended for the full dataset):** about 30-45 min for 50 epochs, under $1.
 - **Jay's Windows PC (RTX 3060):** same commands; activate the existing `.venv` first.
@@ -63,12 +77,13 @@ gcloud compute instances stop <VM> --zone=us-central1-a
 ## Using the model in the PPO loop
 ```python
 from ultralytics import YOLO
-det = YOLO("best.pt")
+det = YOLO("yolo/weights/yolo_full_v1_best.pt")
 r = det(frame, imgsz=320, verbose=False)[0]          # frame: HxWx3 BGR numpy array
 conf = float(r.boxes.conf.max()) if len(r.boxes) else 0.0
 ```
-Check `evaluate.py`'s speed table to decide whether YOLO can run every PPO step.
+At about 11 ms/frame, YOLO can run every PPO step.
 Things to watch: labels are amodal (the box covers the whole extinguisher even when up to 95% of it is
-hidden), so the model may report high confidence for a barely visible target. `analyze.py`'s
-confidence-vs-visibility table shows whether that happens; if it does, a confidence-only reward may pay
-the agent for standing next to the occluding box.
+hidden), and this model does report high confidence for a barely visible target. On the test set, mean
+top confidence is 0.82 when less than 10% of the extinguisher is visible and 0.89 when more than 60% is.
+A confidence-only reward (B) may therefore pay the agent for standing next to the occluding box and gives
+little push toward clearer views; consider combining it with ground-truth visibility or box size.
