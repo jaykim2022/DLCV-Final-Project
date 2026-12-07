@@ -1,0 +1,73 @@
+# YOLO fine-tuning (fire extinguisher detector)
+
+YOLOv8n, COCO-pretrained, fine-tuned on the Unity dataset from `dataset/prepare_dataset.py`
+(class 0 = `target`). The resulting `best.pt` is used frozen in the PPO loop (reward B/C).
+
+| script | what it does |
+|---|---|
+| `train.py` | fine-tune; output in `runs/yolo/<name>/` (`weights/best.pt`, curves, sample predictions) |
+| `evaluate.py` | mAP on every test set it finds (`data.yaml`, `data_test_distorted.yaml`, `data_test_unseen.yaml`, `data_test_real.yaml`) + latency vs input size; writes `results.md` |
+| `analyze.py` | per-frame misses / false alarms and confidence vs. `visible_frac` from `split_meta.csv`; image grids of failures |
+| `device.py` | device choice shared by all scripts: **CUDA if available, else CPU. Never MPS** (see below) |
+
+## Where to train
+- **GCP T4 VM (recommended for the full dataset):** about 30-45 min for 50 epochs, under $1.
+- **Jay's Windows PC (RTX 3060):** same commands; activate the existing `.venv` first.
+- **Mac:** CPU only, about 6 min/epoch on the full dataset (about 5 h for 50 epochs). Too slow; use it only for evaluation/analysis.
+- **Never train on Apple MPS.** With torch 2.2.1 + ultralytics 8.4.225 the loss went up and val mAP50
+  stayed around 0.4, while CPU on the same data and seed reached 0.99. The scripts skip MPS by default;
+  the plain `yolo` CLI does not, so add `device=cpu` (Mac) or `device=0` (GPU) when you use it.
+
+## Install (any machine)
+Always install with the shared pins so `best.pt` loads in Jay's PPO env (same ultralytics version):
+```
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate.bat
+pip install -c constraints.txt ultralytics
+python -c "import torch, ultralytics; print(torch.__version__, torch.cuda.is_available(), ultralytics.__version__)"
+```
+Expect `2.2.1 True 8.4.225` on a GPU machine. Python 3.12+ cannot install these pins; use 3.9-3.11.
+On Linux the PyPI torch 2.2.1 wheel already bundles CUDA 12.1. On Windows, install torch first from
+`https://download.pytorch.org/whl/cu121` (see `constraints.txt`).
+
+## GCP T4 run, step by step
+VM: `us-central1-a` (else -b, -c, -f), `n1-standard-4` + 1x NVIDIA T4, Deep Learning VM image
+(PyTorch, CUDA 12, **Python 3.10**), 50 GB disk. Quota GPUS_ALL_REGIONS = 1 and T4 in us-central1 = 1.
+
+```
+# local Mac: upload the dataset zip
+gcloud compute scp ~/Downloads/yolo_dataset_v1_final.zip <VM>:~ --zone=us-central1-a
+
+# on the VM
+git clone -b yolo-training <repo-url> DLCV-Final-Project && cd DLCV-Final-Project
+unzip -q ~/yolo_dataset_v1_final.zip -d ~ && rm -rf ~/__MACOSX     # gives ~/yolo_dataset_v1
+sed -i "s|^path: .*|path: $HOME/yolo_dataset_v1|" ~/yolo_dataset_v1/data*.yaml
+python3 -m venv .venv && source .venv/bin/activate && pip install -U pip
+pip install -c constraints.txt ultralytics
+nvidia-smi && python -c "import torch; assert torch.cuda.is_available()"
+nohup python yolo/train.py --data ~/yolo_dataset_v1/data.yaml --epochs 50 --name full_v1_gpu > train.log 2>&1 &
+tail -f train.log            # Ctrl+C stops watching, not training
+
+# when done, still on the VM: evaluate and analyze on the GPU
+python yolo/evaluate.py --weights runs/yolo/full_v1_gpu/weights/best.pt --dataset ~/yolo_dataset_v1 --speed-sizes 320 256 160
+python yolo/analyze.py  --weights runs/yolo/full_v1_gpu/weights/best.pt --dataset ~/yolo_dataset_v1 --out runs/yolo/full_v1_gpu_analysis
+
+# local Mac: bring results back, then STOP the VM (it bills by the hour)
+gcloud compute scp --recurse <VM>:~/DLCV-Final-Project/runs/yolo/full_v1_gpu "runs/yolo/" --zone=us-central1-a
+gcloud compute scp --recurse <VM>:~/DLCV-Final-Project/runs/yolo/full_v1_gpu_eval "runs/yolo/" --zone=us-central1-a
+gcloud compute scp --recurse <VM>:~/DLCV-Final-Project/runs/yolo/full_v1_gpu_analysis "runs/yolo/" --zone=us-central1-a
+gcloud compute instances stop <VM> --zone=us-central1-a
+```
+`nohup ... &` keeps training running if the SSH window closes.
+
+## Using the model in the PPO loop
+```python
+from ultralytics import YOLO
+det = YOLO("best.pt")
+r = det(frame, imgsz=320, verbose=False)[0]          # frame: HxWx3 BGR numpy array
+conf = float(r.boxes.conf.max()) if len(r.boxes) else 0.0
+```
+Check `evaluate.py`'s speed table to decide whether YOLO can run every PPO step.
+Things to watch: labels are amodal (the box covers the whole extinguisher even when up to 95% of it is
+hidden), so the model may report high confidence for a barely visible target. `analyze.py`'s
+confidence-vs-visibility table shows whether that happens; if it does, a confidence-only reward may pay
+the agent for standing next to the occluding box.

@@ -43,6 +43,7 @@ Snapshot of the full set: `requirements.txt` in the repo root (made with `pip fr
 - Install every package with the shared pins: `pip install -c constraints.txt <package>` (e.g. `pip install -c constraints.txt ultralytics`). A plain `pip install` of ultralytics, stable-baselines3, or opencv-python pulls NumPy 2 / CPU-only torch / newer SB3 and breaks the set. On Windows, torch must also come from the cu121 index (see `constraints.txt`). Check with `pip check` and `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"` after any install.
 
 ## Gotchas learned (read before running anything)
+- YOLO: never train on Apple MPS (loss rises, mAP stays ~0.4); the `yolo/` scripts use CUDA, else CPU. Full-dataset training runs on a GCP T4 VM. Steps in `yolo/README.md`.
 - Python sees the behavior as `Seeker?team=0` (ML-Agents appends `?team=<Team ID>`); `seeker_env.py` matches by prefix (D-031).
 - The wrapper waits up to 180 s for Unity and prints "Waiting for Unity: press Play in the editor now..." (D-032). Default timeout (60 s) is too short.
 - Press STOP in Unity between Python runs. Start Python first, press Play once after the "Waiting" line.
