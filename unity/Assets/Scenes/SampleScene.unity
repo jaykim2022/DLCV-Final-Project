@@ -131,7 +131,7 @@ GameObject:
   - component: {fileID: 63051831}
   - component: {fileID: 63051830}
   - component: {fileID: 63051829}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: obstacle2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -708,7 +708,7 @@ GameObject:
   - component: {fileID: 564029453}
   - component: {fileID: 564029452}
   - component: {fileID: 564029451}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: obstacle3
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -944,6 +944,11 @@ MonoBehaviour:
   roomHalf: 4
   moveStep: 0.2
   turnStep: 15
+  obstacleMask:
+    serializedVersion: 2
+    m_Bits: 256
+  agentRadius: 0.4
+  minStartDist: 1
 --- !u!143 &913257136
 CharacterController:
   m_ObjectHideFlags: 0
@@ -1109,7 +1114,7 @@ GameObject:
   - component: {fileID: 1282908341}
   - component: {fileID: 1282908340}
   - component: {fileID: 1282908339}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: obstacle1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
