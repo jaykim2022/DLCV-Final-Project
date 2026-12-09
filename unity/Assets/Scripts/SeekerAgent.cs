@@ -19,6 +19,25 @@ public class SeekerAgent : Agent
     public LayerMask obstacleMask;      // set to the Obstacle layer in the Inspector
     public float agentRadius = 0.4f;
     public float minStartDist = 1.0f;   // agent never starts closer than this to the target
+    public float wallMargin = 0.6f;     // keep spawns this far from the room edge
+
+    [Header("Scene randomization (mirrors the teammate's DatasetCapture.cs)")]
+    public bool randomizeTargetYaw = true;
+    public bool randomizeObstacles = true;
+    public bool randomizeLighting = true;
+    public bool randomizeMaterials = true;
+    [Tooltip("Cubes that block the view. Must be on the Obstacle layer.")]
+    public Transform[] obstacles;
+    [Tooltip("Optional non-target objects (e.g. red backpack). Moved but never resized or recolored.")]
+    public Transform[] distractors;
+    public Renderer floor;
+    public Renderer[] walls;
+    public Light mainLight;
+    [Tooltip("Same training materials as the dataset kit. Leave empty to skip material randomization.")]
+    public Material[] trainMaterials;
+    public Vector2 obstacleScaleRange = new Vector2(0.6f, 1.8f);
+    public Vector2 obstacleHeightRange = new Vector2(0.8f, 2.5f);
+    public Vector2 lightIntensityRange = new Vector2(0.3f, 1.6f);
 
     CharacterController cc;
     Renderer[] targetRenderers;
@@ -53,12 +72,80 @@ public class SeekerAgent : Agent
         return b;
     }
 
+    float Lim() { return roomHalf - wallMargin; }
+
+    // ---------- Randomization ----------
+
+    void RandomColor(Transform t)
+    {
+        var r = t.GetComponentInChildren<Renderer>();
+        if (r == null) return;
+        var mpb = new MaterialPropertyBlock();
+        r.GetPropertyBlock(mpb);
+        Color c = Random.ColorHSV(0f, 1f, 0.2f, 1f, 0.3f, 1f);
+        mpb.SetColor("_Color", c);      // Built-in pipeline
+        mpb.SetColor("_BaseColor", c);  // URP
+        r.SetPropertyBlock(mpb);
+    }
+
+    void RandomizeObstacles()
+    {
+        float lim = Lim();
+        if (obstacles != null)
+        {
+            foreach (var o in obstacles)
+            {
+                if (o == null) continue;
+                float sx = Random.Range(obstacleScaleRange.x, obstacleScaleRange.y);
+                float sz = Random.Range(obstacleScaleRange.x, obstacleScaleRange.y);
+                float h = Random.Range(obstacleHeightRange.x, obstacleHeightRange.y);
+                o.localScale = new Vector3(sx, h, sz);
+                o.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+                // assumes a standard Unity cube (pivot in the center, height 1)
+                o.position = new Vector3(Random.Range(-lim, lim), h / 2f, Random.Range(-lim, lim));
+                RandomColor(o);
+            }
+        }
+        if (distractors != null)
+        {
+            foreach (var d in distractors)
+            {
+                if (d == null) continue;
+                d.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+                d.position = new Vector3(Random.Range(-lim, lim), d.position.y, Random.Range(-lim, lim));
+            }
+        }
+        Physics.SyncTransforms();
+    }
+
+    void RandomizeLighting()
+    {
+        if (mainLight == null) return;
+        mainLight.intensity = Random.Range(lightIntensityRange.x, lightIntensityRange.y);
+        mainLight.color = Random.ColorHSV(0f, 1f, 0f, 0.3f, 0.8f, 1f);
+        mainLight.transform.rotation = Quaternion.Euler(Random.Range(20f, 80f), Random.Range(0f, 360f), 0f);
+    }
+
+    void RandomizeMaterials()
+    {
+        if (trainMaterials == null || trainMaterials.Length == 0) return;
+        if (floor != null) floor.sharedMaterial = trainMaterials[Random.Range(0, trainMaterials.Length)];
+        if (walls != null && walls.Length > 0)
+        {
+            var wm = trainMaterials[Random.Range(0, trainMaterials.Length)];
+            foreach (var w in walls) if (w != null) w.sharedMaterial = wm;
+        }
+    }
+
+    // ---------- Spawning ----------
+
     bool PlaceTarget(float y)
     {
+        float lim = Lim();
         for (int i = 0; i < 50; i++)
         {
-            target.position = new Vector3(Random.Range(-roomHalf, roomHalf), y,
-                                          Random.Range(-roomHalf, roomHalf));
+            if (randomizeTargetYaw) target.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+            target.position = new Vector3(Random.Range(-lim, lim), y, Random.Range(-lim, lim));
             Physics.SyncTransforms();
             Bounds b = TargetBounds();
             if (!Physics.CheckBox(b.center, b.extents + Vector3.one * 0.1f,
@@ -73,10 +160,10 @@ public class SeekerAgent : Agent
 
     Vector3 FreeAgentSpot()
     {
+        float lim = Lim();
         for (int i = 0; i < 50; i++)
         {
-            var p = new Vector3(Random.Range(-roomHalf, roomHalf), 0f,
-                                Random.Range(-roomHalf, roomHalf));
+            var p = new Vector3(Random.Range(-lim, lim), 0f, Random.Range(-lim, lim));
             if (Physics.CheckSphere(p + Vector3.up, agentRadius, obstacleMask,
                                     QueryTriggerInteraction.Ignore)) continue;
             if (Vector3.Distance(p, target.position) < minStartDist) continue;
@@ -87,6 +174,9 @@ public class SeekerAgent : Agent
 
     public override void OnEpisodeBegin()
     {
+        if (randomizeObstacles) RandomizeObstacles();   // obstacles first, so the target avoids them
+        if (randomizeLighting) RandomizeLighting();
+        if (randomizeMaterials) RandomizeMaterials();
         PlaceTarget(target.position.y);
         cc.enabled = false;
         transform.position = FreeAgentSpot();
@@ -94,6 +184,8 @@ public class SeekerAgent : Agent
         cc.enabled = true;
         Physics.SyncTransforms();
     }
+
+    // ---------- Observations and actions ----------
 
     public override void CollectObservations(VectorSensor sensor)
     {
