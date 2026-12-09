@@ -41,6 +41,7 @@ class SeekerEnvB(SeekerEnv):
     def _process(self, steps, prev_action):
         img = np.asarray(steps.obs[self._img_idx][0], dtype=np.float32)   # CHW, 0-1
         f = np.clip(np.asarray(self.det(img), dtype=np.float32), 0.0, 1.0)
+        self.last_frame, self.last_feats = img, f     # used by make_demo_video.py
         oh = np.zeros(5, dtype=np.float32)
         if prev_action is not None:
             oh[prev_action] = 1.0
