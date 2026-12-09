@@ -20,7 +20,8 @@ public class SeekerAgent : Agent
     public float agentRadius = 0.4f;
     public float minStartDist = 1.0f;   // agent never starts closer than this to the target
     public float wallMargin = 0.6f;     // keep spawns this far from the room edge
-
+    [Tooltip("Block forward/back moves that bring the camera closer than this to the target (0 = off). The detector was trained on 0.8-5 m views.")]
+    public float minApproachDist = 0.8f;
     [Header("Scene randomization (mirrors the teammate's DatasetCapture.cs)")]
     public bool randomizeTargetYaw = true;
     public bool randomizeObstacles = true;
@@ -218,12 +219,22 @@ public class SeekerAgent : Agent
         sensor.AddObservation(dir.magnitude / (roomHalf * 3f));
     }
 
+    bool MoveAllowed(Vector3 delta)
+    {
+        if (minApproachDist <= 0f) return true;
+        Vector3 c = TargetBounds().center;
+        Vector3 p = cam.transform.position;
+        float dOld = Vector2.Distance(new Vector2(p.x, p.z), new Vector2(c.x, c.z));
+        float dNew = Vector2.Distance(new Vector2(p.x + delta.x, p.z + delta.z), new Vector2(c.x, c.z));
+        return dNew >= minApproachDist || dNew >= dOld;   // moving away is always allowed
+    }
+    
     public override void OnActionReceived(ActionBuffers actions)
     {
         switch (actions.DiscreteActions[0])
         {
-            case 1: cc.Move(transform.forward * moveStep); break;
-            case 2: cc.Move(-transform.forward * moveStep); break;
+            case 1: { var d = transform.forward * moveStep; if (MoveAllowed(d)) cc.Move(d); break; }
+            case 2: { var d = -transform.forward * moveStep; if (MoveAllowed(d)) cc.Move(d); break; }
             case 3: transform.Rotate(0, -turnStep, 0); break;
             case 4: transform.Rotate(0, turnStep, 0); break;
             default: break; // 0 = stay
