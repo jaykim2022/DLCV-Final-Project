@@ -2,7 +2,7 @@
 
 *A reinforcement learning agent that moves a camera to help an object detector find a fire extinguisher.*
 
-DLCV final project. Everything runs in simulation (Unity) on a single RTX 3060.
+DLCV final project. Everything runs in simulation (Unity) on the Columbia VM and a single RTX 3060.
 
 ## Overview
 
