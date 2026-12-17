@@ -6,6 +6,12 @@ frozen: on every step it turns the camera frame into the agent's observation, an
 from its confidence. COCO has no fire extinguisher class, so pretraining gives general visual features
 but not a detector for our target.
 
+**Dataset:** the final dataset is on Google Drive as
+[yolo_dataset_v1_final.zip](https://drive.google.com/file/d/176xVTN_HusRaqHnqmytFPDzXKb9LDHdM/view?usp=drive_link). It unzips to a `yolo_dataset_v1/` folder. Before training or
+evaluating, set the `path:` line in every `data*.yaml` file in that folder to the folder's location
+(the GCP steps below show a one-line command for Linux). The dataset can also be rebuilt from scratch
+by following `dataset/README.md`.
+
 | script | what it does |
 |---|---|
 | `train.py` | fine-tunes the model; writes to `runs/yolo/<name>/` (`weights/best.pt`, curves, sample predictions) |
@@ -142,13 +148,14 @@ an agent with a visibility-aware detector (v3) is future work.
 
 ## Where to train
 - **GCP T4 VM (used for v1–v6):** about 30–45 min for 50 epochs, under $1.
-- **Jay's Windows PC (RTX 3060):** the same commands work; activate the existing `.venv` first.
-- **Mac:** CPU only, about 6 min per epoch on the full dataset (about 5 h for 50 epochs). Too slow;
+- **Windows PC with an RTX 3060 (the machine that runs the agent):** the same commands work;
+  activate the project's `.venv` first.
+- **Mac:** no CUDA, so training runs on the CPU only, about 6 min per epoch on the full dataset (about 5 h for 50 epochs). Too slow;
   use it only for evaluation and analysis.
 - **Never train on Apple MPS.** With torch 2.2.1 and Ultralytics 8.4.225, MPS made the training box loss
   rise and kept validation mAP50 near 0.4, while the CPU reached 0.99 within five epochs on the same
   data and seed. The scripts skip MPS by default; the plain `yolo` CLI does not, so add `device=cpu`
-  (Mac) or `device=0` (GPU) when you use it.
+  (Mac) or `device=0` (GPU) when using it.
 
 ## Install (any machine)
 Always install with the shared pins so `best.pt` loads in the PPO environment (same Ultralytics version):
@@ -161,13 +168,23 @@ Expect `2.2.1 True 8.4.225` on a GPU machine. Python 3.12 or newer cannot instal
 On Linux, the PyPI torch 2.2.1 wheel already includes CUDA 12.1. On Windows, install torch first from
 `https://download.pytorch.org/whl/cu121` (see `constraints.txt`).
 
+## Train and evaluate (any machine)
+Run from the repo root with the environment active. `<DATASET>` is the unzipped `yolo_dataset_v1`
+folder, with the `path:` lines already set:
+```
+python yolo/train.py    --data <DATASET>/data.yaml --epochs 50 --name full_v1
+python yolo/evaluate.py --weights runs/yolo/full_v1/weights/best.pt --dataset <DATASET>
+python yolo/analyze.py  --weights runs/yolo/full_v1/weights/best.pt --dataset <DATASET> --out runs/yolo/full_v1_analysis
+```
+To evaluate the trained model without retraining, pass `--weights yolo/weights/yolo_full_v1_best.pt`.
+
 ## GCP T4 run, step by step
 VM: `us-central1-a` (else -b, -c, -f), `n1-standard-4` with 1 NVIDIA T4, Deep Learning VM image
 (PyTorch, CUDA 12, **Python 3.10**), 50 GB disk. Quotas: GPUS_ALL_REGIONS = 1 and T4 in us-central1 = 1.
 
 ```
-# local Mac: upload the dataset zip
-gcloud compute scp ~/Downloads/yolo_dataset_v1_final.zip <VM>:~ --zone=us-central1-a
+# on the local machine: download yolo_dataset_v1_final.zip from the Drive link above, then upload it
+gcloud compute scp <path to>/yolo_dataset_v1_final.zip <VM>:~ --zone=us-central1-a
 
 # on the VM
 git clone https://github.com/jaykim2022/DLCV-Final-Project.git && cd DLCV-Final-Project
@@ -183,8 +200,8 @@ tail -f train.log            # Ctrl+C stops watching, not training
 python yolo/evaluate.py --weights runs/yolo/full_v1_gpu/weights/best.pt --dataset ~/yolo_dataset_v1 --speed-sizes 320 256 160
 python yolo/analyze.py  --weights runs/yolo/full_v1_gpu/weights/best.pt --dataset ~/yolo_dataset_v1 --out runs/yolo/full_v1_gpu_analysis
 
-# local Mac: bring the results back, then STOP the VM (it bills by the hour)
-cd <your local DLCV-Final-Project> && mkdir -p runs/yolo
+# on the local machine: bring the results back, then STOP the VM (it bills by the hour)
+cd <local DLCV-Final-Project folder> && mkdir -p runs/yolo
 gcloud compute scp --recurse <VM>:~/DLCV-Final-Project/runs/yolo/full_v1_gpu "runs/yolo/" --zone=us-central1-a
 gcloud compute scp --recurse <VM>:~/DLCV-Final-Project/runs/yolo/full_v1_gpu_eval "runs/yolo/" --zone=us-central1-a
 gcloud compute scp --recurse <VM>:~/DLCV-Final-Project/runs/yolo/full_v1_gpu_analysis "runs/yolo/" --zone=us-central1-a
@@ -194,7 +211,7 @@ gcloud compute instances stop <VM> --zone=us-central1-a
 
 ## Using the model in the PPO loop
 Use `yolo/detector.py`, run from the repo root. It takes the Unity camera frame as ML-Agents gives it
-(CHW or HWC, float 0–1 or uint8, RGB) and converts it for you:
+(CHW or HWC, float 0–1 or uint8, RGB) and converts it automatically:
 ```python
 from yolo.detector import Detector
 det = Detector()                  # loads yolo/weights/yolo_full_v1_best.pt, imgsz 320, CUDA if available
@@ -204,6 +221,6 @@ conf = feats[0]                   # for reward B
 The PPO environment (`seeker_env_b.py`) builds it with `Detector(conf=0.001)`. The default floor of
 0.25 returns zeros for weak detections, which leaves reward B no signal at low confidence.
 
-If you call Ultralytics directly instead, pass an **HWC uint8 BGR** array: Ultralytics treats numpy
+When calling Ultralytics directly instead, pass an **HWC uint8 BGR** array: Ultralytics treats numpy
 arrays as BGR. An RGB array still gets detections, but at lower confidence (mean 0.886 → 0.844 on 100
 test frames), which would bias reward B. Convert with `frame_rgb[..., ::-1]`.
