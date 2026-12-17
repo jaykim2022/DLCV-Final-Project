@@ -70,7 +70,7 @@ Inspector settings.
     |-------|----------------|
     | **Target** | The target object |
     | **Obstacles** | All obstacle boxes |
-| **Distractors** | Optional: non-target objects that could be confused with the target |
+    | **Distractors** | Optional: non-target objects that could be confused with the target |
     | **Floor**, **Walls** | The floor and wall objects |
     | **Main Light** | The Directional Light |
     | **Agent Camera** | The agent's camera (the script copies its field of view and height) |
