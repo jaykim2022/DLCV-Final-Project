@@ -11,7 +11,7 @@ A normal object detector works with whatever image it is given. A robot can do b
 The project has three parts:
 
 - **Simulator.** A Unity room with obstacles that block the view, a floor-standing fire extinguisher, and a camera the agent controls. Every episode randomizes the obstacles, the lighting and the starting position.
-- **Detector.** A YOLOv8n model fine-tuned on about 4,800 automatically labeled frames rendered in the same simulator, then kept frozen.
+- **Detector.** A YOLOv8n model fine-tuned on automatically labeled frames rendered in the same simulator (about 4,800 frames across training, validation and test), then kept frozen.
 - **Agent.** A PPO policy (Stable-Baselines3) that chooses one of five actions each step: move forward, move back, turn left, turn right, or stay.
 
 ```
@@ -20,6 +20,12 @@ camera frame (320x320) -> frozen YOLOv8n -> [confidence, box]
         |                                          v
   camera moves  <-------------  PPO policy picks an action
 ```
+
+The parts were built in this order, and each has its own instructions:
+
+1. **Dataset:** a Unity capture scene renders and auto-labels camera frames, and Python scripts split and distort them (`dataset/README.md`).
+2. **Detector:** YOLOv8n is fine-tuned on that dataset and then frozen (`yolo/README.md`).
+3. **Agent:** the frozen detector runs on every frame inside the PPO training loop (this README, "Running it").
 
 ## Two agents, two rewards
 
@@ -61,6 +67,12 @@ The detector itself reaches mAP@0.5 of 1.00 on held-out room layouts, 0.985 on b
 - Everything is simulated, in a single type of room. Real-photo evaluation and new-scene testing were not done.
 - The proposal described a convolutional policy that looks at the image. We used a smaller network on the detector's output instead, to finish the pipeline in time.
 - A third reward variant (with a bonus for centering the target) is implemented but was not trained, and the planned ablation studies were not run.
+
+## Data
+
+The final YOLO dataset used to train and test the detector is on Google Drive: [yolo_dataset_v1_final.zip](https://drive.google.com/file/d/176xVTN_HusRaqHnqmytFPDzXKb9LDHdM/view?usp=drive_link).
+
+It holds the train, validation and test images and labels, the distorted and unseen-conditions test sets, the `data*.yaml` files, and `split_meta.csv` (per-frame metadata such as occlusion level and split). After unzipping, set the `path:` line in each `data*.yaml` file to the unzipped folder; `yolo/README.md` shows a one-line command for this. The dataset can also be rebuilt from scratch in Unity by following `dataset/README.md`.
 
 ## Repository layout
 

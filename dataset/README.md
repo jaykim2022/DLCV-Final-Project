@@ -111,25 +111,26 @@ Inspector settings.
     python dataset/check_labels.py <DATA_DIR>/dataset_out/unseen --out check_unseen.jpg
     ```
 
-## Part E — Split, distort, and hand off
+## Part E — Split and distort
 
 17. Build the final YOLO dataset:
     ```
     python dataset/prepare_dataset.py \
         --pool   <DATA_DIR>/dataset_out/pool \
         --out    <DATA_DIR>/yolo_dataset \
-        --unseen <DATA_DIR>/dataset_out/unseen \
-        --real   <DATA_DIR>/real_photos
+        --unseen <DATA_DIR>/dataset_out/unseen
     ```
-    `--real` is optional. It points to a folder containing `images/` and `labels/`
-    subfolders of hand-labeled phone photos; leave the flag out if there are none.
-18. Zip the `<DATA_DIR>/yolo_dataset` folder and upload it to the shared Drive. Then send the
-    YOLO owner these instructions:
-    - Train with `data.yaml`.
-    - Evaluate each test set separately, for example
-      `model.val(data="data_test_distorted.yaml", split="test")`, and the same for
-      `data_test_unseen.yaml` and `data_test_real.yaml`.
-    - Use `split_meta.csv` to compute accuracy per occlusion level.
+    An optional `--real <folder>` flag adds a test set of hand-labeled real photos (a folder with
+    `images/` and `labels/` subfolders). It was not used in this project.
+18. The output folder `<DATA_DIR>/yolo_dataset` contains:
+    - `data.yaml` for training (train, validation and test splits).
+    - `data_test_distorted.yaml` and `data_test_unseen.yaml`, one per extra test set. Evaluate each
+      one separately, for example `model.val(data="data_test_distorted.yaml", split="test")`.
+    - `split_meta.csv`, which records each frame's metadata and split, for computing accuracy per
+      occlusion level.
+
+    The finished dataset used in this project is on Google Drive:
+    [yolo_dataset_v1_final.zip](https://drive.google.com/file/d/176xVTN_HusRaqHnqmytFPDzXKb9LDHdM/view?usp=drive_link). Training and evaluation are covered in `yolo/README.md`.
 
 ---
 
