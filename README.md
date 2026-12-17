@@ -2,7 +2,7 @@
 
 *A reinforcement learning agent that moves a camera to help an object detector find a fire extinguisher.*
 
-DLCV final project. Everything runs in simulation (Unity) on the Columbia VM and a single RTX 3060.
+DLCV final project. Everything runs in simulation (Unity). The simulator and agent run on a Windows PC with a single RTX 3060; the detector was fine-tuned on a Google Cloud VM with a T4 GPU.
 
 ## Overview
 
@@ -44,7 +44,7 @@ Each policy was tested for 50 episodes in randomized rooms. "Detected" means the
 | PPO, reward A | 83.5% | 94.3% | 0.781 | 12.7% |
 | **PPO, reward B** | **92.0%** | **95.9%** | **0.879** | **4.0%** |
 
-The percentages are shares of steps. Both learned agents find the target in about nine steps on average, in every episode.
+The percentages are shares of steps. Both learned agents found the target in all 50 test episodes, after about nine steps on average.
 
 The detector itself reaches mAP@0.5 of 1.00 on held-out room layouts, 0.985 on blurred or noisy images and 0.999 under darker lighting. It takes about 10 ms per frame, so it runs on every step of training. These test sets all come from the same simulated room, so they say little about new scenes or real photos.
 
@@ -66,18 +66,39 @@ The detector itself reaches mAP@0.5 of 1.00 on held-out room layouts, 0.985 on b
 
 | Path | What it is |
 |---|---|
-| `unity/` | The Unity project (scene `Assets/Scenes/SampleScene.unity`, agent script `Assets/Scripts/SeekerAgent.cs`) |
-| `seeker_env.py`, `seeker_env_b.py` | Python environments for the reward A and reward B agents |
-| `train_ppo_a.py`, `train_ppo_b.py` | PPO training and evaluation |
-| `eval_policies.py` | Evaluation for the reward A setup |
-| `make_demo_video.py`, `make_results_table.py`, `make_learning_curves.py` | Demo videos, results table and chart, training curves |
+| `unity/` | The Unity project. Agent scene `Assets/Scenes/SampleScene.unity`, agent script `Assets/Scripts/SeekerAgent.cs`, spectator camera `Assets/Scripts/SpectatorView.cs` |
+| `unity/Assets/DataCapture.unity`, `unity/Assets/DatasetCapture/` | Scene and script that render and auto-label the detector's training images (see `dataset/README.md`) |
+| `dataset/` | Scripts that check the labels and turn the Unity renders into the split, distorted YOLO dataset |
 | `yolo/` | Detector training, evaluation and the trained weights (see `yolo/README.md`) |
-| `dataset/` | Scripts that turn raw Unity renders into the labeled, split dataset |
-| `PROJECT_BRIEF.md`, `STATE.md`, `DECISIONS.md` | Project plan, current status with exact versions, and a log of design decisions |
+| `seeker_env.py`, `seeker_env_b.py` | Python environments for the reward A and reward B agents |
+| `train_ppo_a.py`, `train_ppo_b.py` | PPO training. `train_ppo_b.py --eval-only` is also the shared evaluation used for the results table |
+| `eval_policies.py` | Evaluation for the reward A setup |
+| `play_ppo.py` | Watch a trained policy in the Unity editor |
+| `make_demo_video.py`, `make_results_table.py` | Demo videos; results table and bar chart |
+| `smoke_test.py`, `scene_test.py`, `inspect_dataset.py`, `yolo_timing.py`, `yolo_in_loop_test.py` | Setup checks: Unity connection, scene, dataset contents, and detector speed in the loop |
+| `models/` | Trained agents. Results above use `ppo_a_v4_approach.zip` (reward A) and `ppo_b1_final.zip` (reward B); the other files are earlier versions |
+| `constraints.txt` | Pinned package versions for every Python environment |
 
 ## Running it
 
-The setup is Windows with Unity 6000.3.29f1 and Python 3.10. The exact package versions are pinned in `STATE.md` and `constraints.txt`, and installing newer versions of some packages breaks the setup, so install with the pins.
+The setup is Windows with Unity 6000.3.29f1 and Python 3.10. The exact package versions are pinned in `constraints.txt`. Installing newer versions of some packages breaks the setup, so always install with the pins (`-c constraints.txt`) and do not use `pip install -r requirements.txt`, which points to a local folder.
+
+**Install (once):**
+
+```
+python -m venv .venv
+.venv\Scripts\activate
+pip install -c constraints.txt torch torchvision --index-url https://download.pytorch.org/whl/cu121
+pip install -c constraints.txt numpy opencv-python stable-baselines3 gymnasium protobuf ultralytics
+git clone --branch release_23 https://github.com/Unity-Technologies/ml-agents.git
+pip install -c constraints.txt -e ./ml-agents/ml-agents-envs
+pip check
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+The last line should print `2.2.1+cu121 True`. The Unity side gets the matching ML-Agents package (`release_23`) automatically from `unity/Packages/manifest.json`.
+
+**Run:**
 
 1. Open the `unity/` folder in Unity and load `Assets/Scenes/SampleScene.unity`, but do not press Play yet.
 2. In a terminal with the Python environment active, run a script. When it prints "Waiting for Unity", press Play in the editor. Press Stop when it finishes.
@@ -89,11 +110,24 @@ python train_ppo_b.py --eval-only --policy ppo_b --model models/ppo_b1_final.zip
 python make_demo_video.py --model models/ppo_b1_final.zip --episodes 3 --out demo_ppo_b.mp4
 ```
 
+To train the reward A agent, run `python train_ppo_a.py --steps 100000`. It overwrites `models/ppo_a_final.zip`, so copy any model to keep first.
+
+To reproduce the results table, evaluate each policy (press Play in Unity for each run), then build the table:
+
+```
+python train_ppo_b.py --eval-only --policy random --tag random
+python train_ppo_b.py --eval-only --policy static --tag static
+python train_ppo_b.py --eval-only --policy ppo_a --model models/ppo_a_v4_approach.zip --tag a_v4
+python train_ppo_b.py --eval-only --policy ppo_b --model models/ppo_b1_final.zip --tag b1
+python make_results_table.py
+```
+
+Each run writes `logs/evalB_<tag>.csv`; `make_results_table.py` reads them and writes `results_table.md` and `results_bars.png`.
+
 ## Further reading
 
+- `dataset/README.md` for how the training images were rendered, labeled, split and distorted in Unity.
 - `yolo/README.md` for the detector's training, accuracy and the label experiments.
-- `STATE.md` for the current state of the code, exact versions and known gotchas.
-- `DECISIONS.md` for why things were built the way they were.
 
 ## Team
 
