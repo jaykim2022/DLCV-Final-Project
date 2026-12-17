@@ -1,91 +1,143 @@
 # Unity → YOLO dataset kit
 
-Generates a balanced, auto-labeled dataset from the agent's camera view in Unity,
-then splits it and adds distortions for YOLO training.
+This kit generates a balanced, auto-labeled image dataset from the agent's camera view in Unity,
+then splits it into train/validation/test sets and adds distortions for YOLO training.
 
-```
-unity/DatasetCapture.cs      Unity script: randomizes the scene, takes pictures, writes labels + meta.csv
-python/check_labels.py       draws the boxes on random frames so you can check them
-python/prepare_dataset.py    splits by layout (70/15/15), adds distortions, writes data.yaml files
-```
+## What's in the kit
 
-The Unity script has not been compiled yet, so expect a small fix or two when you first add it.
-The Python scripts were tested on fake data.
+| File | Purpose |
+|------|---------|
+| `unity/Assets/DatasetCapture/DatasetCapture.cs` | Unity script. Randomizes the scene, captures images, and writes YOLO labels plus a `meta.csv` file. |
+| `unity/Assets/DataCapture.unity` | The capture scene: a copy of the original scene with the capture camera and script already set up. |
+| `dataset/check_labels.py` | Draws the bounding boxes on a random sample of frames for a visual check. |
+| `dataset/prepare_dataset.py` | Splits the data by layout (70/15/15), adds distortions, and writes the `data.yaml` files. |
+
+All paths are relative to the repo root. The repo already contains the finished capture scene,
+so Parts A–C describe how it was built. To regenerate the dataset with the existing scene,
+complete steps 1–2, open `unity/Assets/DataCapture.unity`, and skip to step 11 to check the
+Inspector settings.
+
+## Before starting
+
+- **Data folder:** all commands below use `<DATA_DIR>` as a placeholder for the folder where
+  generated data is stored (for example, a `data/` folder next to the repo). Replace it with a
+  real path before running anything, and use the same path in every step.
+- **Python packages:** `pip install pillow numpy albumentations`
+- **Time:** Part A takes 30–60 minutes the first time (mostly installing Unity). Generating the
+  full dataset in Part D can take a while depending on the machine.
 
 ---
 
-## Part A — Set up Unity (once)
+## Part A — Set up Unity (one time only)
 
-1. Clone the repo. Check Jay's Unity version in `ProjectSettings/ProjectVersion.txt`.
-2. Install Unity Hub, then that exact editor version. Open the project from Unity Hub
-   (first open can take 10–30 min).
-3. In the **Project** window, open Jay's scene. Then **File → Save As** →
-   `Assets/Scenes/DatasetCapture.unity`. From now on, only work in this copy.
-4. In your copy, disable the agent's ML-Agents components (select the agent →
-   uncheck **Agent** script and **Behavior Parameters**, or **Decision Requester**)
-   so it doesn't try to connect to Python.
+1. Clone the repo. The Unity project is the `unity/` folder. Find its required Unity version
+   in `unity/ProjectSettings/ProjectVersion.txt` (Unity 6000.3.29f1).
+2. Install Unity Hub, then install that exact editor version through Unity Hub. Open the
+   `unity/` folder as a project from Unity Hub. The first open can take 10–30 minutes while Unity imports assets.
+3. In the **Project** window, open the original scene, `Assets/Scenes/SampleScene.unity`.
+   Then choose **File → Save As** and save a copy as `Assets/DataCapture.unity`.
+   **From this point on, work only in the `DataCapture` copy** so the original scene stays
+   unchanged.
+4. In the copy, disable the agent's ML-Agents components so the agent does not try to connect
+   to Python: select the agent, then uncheck the **Agent** script and **Behavior Parameters**
+   (or **Decision Requester**) in the Inspector.
 
 ## Part B — Prepare the scene
 
-5. **Colliders:** select the target and each obstacle; make sure each has a Collider
-   (Box Collider / Mesh Collider). Raycasts need them to measure occlusion.
-6. **Obstacles:** add more boxes if needed (4–8 total). They are resized and recolored
-   automatically. The script assumes a standard Unity cube (pivot in the center, height 1).
-7. **Materials (optional but recommended):** create 10–20 materials for walls/floor
-   (different colors, or photo textures dragged onto a material). Put 3–5 aside as
-   **held-out** materials that training never sees.
-8. **Target:** if you have a model of the real object, replace the red cylinder now.
+5. **Colliders:** select the target and each obstacle, and confirm each one has a Collider
+   (Box Collider or Mesh Collider). The script uses raycasts to measure occlusion, and raycasts
+   only detect objects with colliders.
+6. **Obstacles:** add more boxes if needed, for 4–8 obstacles in total. The script resizes and
+   recolors them automatically. It assumes each obstacle is a standard Unity cube (pivot in the
+   center, height 1).
+7. **Materials (optional but recommended):** create 10–20 materials for the walls and floor
+   (different colors, or photo textures dragged onto a material). Set 3–5 of them aside as
+   **held-out** materials. These are never used in training and are only used to build the
+   "unseen conditions" test set in Part D.
+8. **Target:** use the fire extinguisher model (from `Assets/AK STUDIO ART/Fire Extinguisher/`)
+   as the target, in place of any placeholder shape, before generating any data.
 
 ## Part C — Add the capture script
 
-9. Copy `DatasetCapture.cs` into `Assets/DatasetCapture/`.
-10. **GameObject → Camera** to create a new camera; name it `CaptureCamera`.
-    Drag `DatasetCapture.cs` onto it. Uncheck **Audio Listener** if Unity complains about two.
-11. In the Inspector, fill in:
-    - **Target**: the target object
-    - **Obstacles**: drag in all obstacle boxes
-    - **Floor**, **Walls**, **Main Light** (the Directional Light)
-    - **Agent Camera**: the agent's camera (copies its field of view and height)
-    - **Room Min / Max**: X and Z of the room's corners (select the floor and read its
-      position and scale)
-    - **Train Materials**, **Heldout Materials**
-12. **Test run:** set *Num Layouts* = 5, *Views Per Layout* = 12, *Output Dir* =
-    `~/dataset_out/test`. Press **Play**. It stops on its own.
-13. Check it:
-    ```
-    pip install pillow numpy albumentations
-    python python/check_labels.py ~/dataset_out/test --out check_grid.jpg
-    ```
-    Open `check_grid.jpg`. Every green box should sit tightly on the target.
-    - Boxes upside down → the y-flip is wrong; tell Claude/whoever wrote it.
-    - Boxes slightly shifted → the capture camera's resolution or FOV doesn't match.
-    - "heavy" frames show no blocking → obstacles too short; raise *Obstacle Height Range*.
+9. Place `DatasetCapture.cs` in the Unity project at `Assets/DatasetCapture/` (already there
+   in the repo).
+10. Choose **GameObject → Camera** to create a new camera and name it `CaptureCamera`.
+    Drag `DatasetCapture.cs` onto it. If Unity warns about two Audio Listeners, uncheck
+    **Audio Listener** on `CaptureCamera`.
+11. Select `CaptureCamera` and fill in these fields in the Inspector:
 
-## Part D — Generate the real dataset
+    | Field | What to assign |
+    |-------|----------------|
+    | **Target** | The target object |
+    | **Obstacles** | All obstacle boxes |
+| **Distractors** | Optional: non-target objects that could be confused with the target |
+    | **Floor**, **Walls** | The floor and wall objects |
+    | **Main Light** | The Directional Light |
+    | **Agent Camera** | The agent's camera (the script copies its field of view and height) |
+    | **Room Min / Max** | The X and Z coordinates of the room's corners (select the floor and read its Position and Scale) |
+    | **Train Materials** | The training materials from step 7 |
+    | **Heldout Materials** | The held-out materials from step 7 |
 
-14. Main set: *Num Layouts* = 400, *Views Per Layout* = 12 (≈ 4,800 frames),
-    *Start Seed* = 0, *Heldout Mode* off, *Output Dir* = `~/dataset_out/pool`. Press Play.
-15. Unseen-conditions set: *Num Layouts* = 40, *Start Seed* = 100000,
-    *Heldout Mode* **on**, *Output Dir* = `~/dataset_out/unseen`. Press Play.
-16. Run `check_labels.py` on both and look at the printed counts per occlusion bin.
-    They should be roughly balanced.
+12. **Test run:** set *Num Layouts* = 5, *Views Per Layout* = 12, and
+    *Output Dir* = `<DATA_DIR>/dataset_out/test`. Press **Play**. The capture stops on its own
+    when finished (about 60 frames).
+13. **Check the labels:**
+    ```
+    python dataset/check_labels.py <DATA_DIR>/dataset_out/test --out check_grid.jpg
+    ```
+    Open `check_grid.jpg`. Every green box should fit tightly around the target.
+    If something looks wrong:
+
+    | Symptom | Likely cause |
+    |---------|--------------|
+    | Boxes are upside down | The y-flip in the script is wrong; report it to the script's author. |
+    | Boxes are slightly shifted | The capture camera's resolution or FOV does not match the agent camera. |
+    | Frames labeled "heavy" show no blocking | Obstacles are too short; raise *Obstacle Height Range*. |
+
+    Do not continue to Part D until the boxes look correct.
+
+## Part D — Generate the full dataset
+
+14. **Main set:** set *Num Layouts* = 400, *Views Per Layout* = 12 (≈ 4,800 frames),
+    *Start Seed* = 0, *Heldout Mode* **off**, and
+    *Output Dir* = `<DATA_DIR>/dataset_out/pool`. Press **Play**.
+15. **Unseen-conditions set:** set *Num Layouts* = 40, *Start Seed* = 100000,
+    *Heldout Mode* **on**, and *Output Dir* = `<DATA_DIR>/dataset_out/unseen`. Press **Play**.
+    (The different start seed and held-out materials keep this set separate from the main set.)
+16. Run `check_labels.py` on both folders and read the printed frame counts for each
+    occlusion bin. The bins should be roughly balanced:
+    ```
+    python dataset/check_labels.py <DATA_DIR>/dataset_out/pool --out check_pool.jpg
+    python dataset/check_labels.py <DATA_DIR>/dataset_out/unseen --out check_unseen.jpg
+    ```
 
 ## Part E — Split, distort, and hand off
 
-17. ```
-    python python/prepare_dataset.py --pool ~/dataset_out/pool --out ~/yolo_dataset \
-        --unseen ~/dataset_out/unseen --real ~/real_photos
+17. Build the final YOLO dataset:
     ```
-    (`--real` is optional: a folder with `images/` and `labels/` of hand-labeled phone photos.)
-18. Zip `~/yolo_dataset` and upload it to the shared Drive. Send the YOLO owner:
-    - train with `data.yaml`
-    - evaluate each test set with `model.val(data="data_test_distorted.yaml", split="test")`
-      (same for `data_test_unseen.yaml`, `data_test_real.yaml`)
-    - `split_meta.csv` lets them compute accuracy per occlusion level.
+    python dataset/prepare_dataset.py \
+        --pool   <DATA_DIR>/dataset_out/pool \
+        --out    <DATA_DIR>/yolo_dataset \
+        --unseen <DATA_DIR>/dataset_out/unseen \
+        --real   <DATA_DIR>/real_photos
+    ```
+    `--real` is optional. It points to a folder containing `images/` and `labels/`
+    subfolders of hand-labeled phone photos; leave the flag out if there are none.
+18. Zip the `<DATA_DIR>/yolo_dataset` folder and upload it to the shared Drive. Then send the
+    YOLO owner these instructions:
+    - Train with `data.yaml`.
+    - Evaluate each test set separately, for example
+      `model.val(data="data_test_distorted.yaml", split="test")`, and the same for
+      `data_test_unseen.yaml` and `data_test_real.yaml`.
+    - Use `split_meta.csv` to compute accuracy per occlusion level.
 
-## Notes for the report
-- Labels cover the target's full extent in the image (clipped to the edges), even when
-  partly hidden. Frames with less than 5% visible are saved as negatives.
-- Splits are by layout seed, so no test layout appears in training.
-- Occlusion is the share of the target's on-screen sample points blocked by other objects
-  (raycasts from the camera).
+---
+
+## How the dataset is defined
+
+- **Labels:** each box covers the target's full extent in the image (clipped to the image
+  edges), even when the target is partly hidden. Frames where less than 5% of the target is
+  visible are saved as negatives (no label).
+- **Splits:** data is split by layout seed, so no test layout ever appears in training.
+- **Occlusion:** measured as the share of the target's on-screen sample points that are
+  blocked by other objects, using raycasts from the camera.
