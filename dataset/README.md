@@ -50,10 +50,11 @@ Inspector settings.
 6. **Obstacles:** add more boxes if needed, for 4–8 obstacles in total. The script resizes and
    recolors them automatically. It assumes each obstacle is a standard Unity cube (pivot in the
    center, height 1).
-7. **Materials (optional but recommended):** create 10–20 materials for the walls and floor
-   (different colors, or photo textures dragged onto a material). Set 3–5 of them aside as
-   **held-out** materials. These are never used in training and are only used to build the
-   "unseen conditions" test set in Part D.
+7. **Materials (optional):** the script can also randomize the wall and floor materials. To use
+   this, create 10–20 materials (different colors, or photo textures dragged onto a material)
+   and set 3–5 of them aside as **held-out** materials for the "unseen conditions" test set.
+   This project left both material lists empty, so the floor and wall textures stay fixed, and
+   the unseen-conditions set differs from training by much darker lighting only.
 8. **Target:** use the fire extinguisher model (from `Assets/AK STUDIO ART/Fire Extinguisher/`)
    as the target, in place of any placeholder shape, before generating any data.
 
@@ -75,8 +76,8 @@ Inspector settings.
     | **Main Light** | The Directional Light |
     | **Agent Camera** | The agent's camera (the script copies its field of view and height) |
     | **Room Min / Max** | The X and Z coordinates of the room's corners (select the floor and read its Position and Scale) |
-    | **Train Materials** | The training materials from step 7 |
-    | **Heldout Materials** | The held-out materials from step 7 |
+    | **Train Materials** | Optional: the training materials from step 7 (empty in this project) |
+    | **Heldout Materials** | Optional: the held-out materials from step 7 (empty in this project) |
 
 12. **Test run:** set *Num Layouts* = 5, *Views Per Layout* = 12, and
     *Output Dir* = `<DATA_DIR>/dataset_out/test`. Press **Play**. The capture stops on its own
@@ -103,7 +104,9 @@ Inspector settings.
     *Output Dir* = `<DATA_DIR>/dataset_out/pool`. Press **Play**.
 15. **Unseen-conditions set:** set *Num Layouts* = 40, *Start Seed* = 100000,
     *Heldout Mode* **on**, and *Output Dir* = `<DATA_DIR>/dataset_out/unseen`. Press **Play**.
-    (The different start seed and held-out materials keep this set separate from the main set.)
+    The different start seed gives new room layouts, and Heldout Mode renders them with much
+    darker direct, ambient and sky lighting than any used in training (and with the held-out
+    materials, if any were assigned).
 16. Run `check_labels.py` on both folders and read the printed frame counts for each
     occlusion bin. The bins should be roughly balanced:
     ```
